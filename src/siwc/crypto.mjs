@@ -19,7 +19,7 @@ export function random(n) {
 }
 
 /** Surge 的 WebView 可能没有 crypto.subtle，使用纯 JS 标准实现计算 PKCE S256。 */
-export async function sha256(text) {
+export function sha256(text) {
 	return base64url(digest(utf8(text)));
 }
 

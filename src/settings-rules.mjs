@@ -221,6 +221,7 @@ const CUSTOM_RULES = {
  * @returns {((raw: string) => {value:string}|{error:string})|undefined} 规则；不认识的设置项返回 undefined
  */
 function ruleOf(name) {
+	if (name === "SiwcModel" && PROVIDERS.siwc) return raw => /^[\w.-][\w.:-]{0,127}$/.test(raw) ? ok(raw) : fail("请从本机订阅列表选择模型。");
 	if (Object.hasOwn(RULES, name)) return RULES[name];
 	const custom = parseCustomName(name);
 	return custom ? CUSTOM_RULES[custom.field] : undefined;

@@ -4,6 +4,7 @@ import { DEFAULT_ACCOUNT_TEXT, resolveConfig } from "./config.mjs";
 import { isEnabled } from "./features.mjs";
 import { complete, log, setLogLevel } from "./log.mjs";
 import { loadArgs } from "./settings.mjs";
+import { phonePlan } from "./siwc/runtime.mjs";
 
 /** 读不出账号 ID 时用的占位值 */
 const FALLBACK_ID = "0";
@@ -57,7 +58,7 @@ export function renderAccountName(template, values) {
  */
 export function describeAccount(cfg, balance) {
 	if (!cfg.ok) return `${cfg.label ?? "Siri 大模型"}${SEPARATOR}未配置`;
-	// 完整模块会显式传入旧默认模板，本机订阅没有余额，模型名也只有 auto。
+	// 完整模块会显式传入旧默认模板，本机订阅没有余额，默认只显示服务商。
 	const phone = cfg.provider === "siwc";
 	const template = phone && (!cfg.accountText || cfg.accountText === DEFAULT_ACCOUNT_TEXT) ? "{provider}" : cfg.accountText;
 	return renderAccountName(template, { provider: cfg.label, model: cfg.model, ...(phone ? { account: cfg.accountLabel } : { balance }) }) || cfg.label;
@@ -78,8 +79,14 @@ export async function run() {
 		}
 		const cfg = resolveConfig(args);
 		const name = describeAccount(cfg, cfg.ok && supportsBalance(cfg) ? await getBalance(cfg) : undefined);
+		const id = accountId(globalThis.$request?.headers);
+		const headers = { "Content-Type": "application/json; charset=utf-8" };
+		if (cfg.provider === "siwc") {
+			headers["Cache-Control"] = "no-store";
+			if (cfg.ok) phonePlan?.recordName?.(cfg.accountId, name, id !== FALLBACK_ID);
+		}
 		log.info("已生成设置页账号名");
-		complete({ response: { status: 200, headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify({ id: accountId(globalThis.$request?.headers), name }) } });
+		complete({ response: { status: 200, headers, body: JSON.stringify({ id, name }) } });
 	} catch {
 		log.error("设置页账号名生成失败");
 		complete({});

@@ -2,6 +2,7 @@ import { CODEX_DEFAULTS } from "./codex.mjs";
 import { parseArgument } from "./config.mjs";
 import { parseCustomName, parseIds } from "./custom.mjs";
 import { Storage } from "./deps.mjs";
+import { phoneModelKey } from "./siwc/runtime.mjs";
 
 /**
  * 设置面板里保存的设置。键名和模块参数同名，值都是文字。
@@ -28,6 +29,7 @@ export function loadArgs() {
 	const args = parseArgument(globalThis.$argument);
 	// 模块更新不能覆盖本机配对地址，也不能从共享配置导入配对密钥。
 	for (const name of Object.keys(CODEX_DEFAULTS)) delete args[name];
+	for (const name of Object.keys(args)) if (name.startsWith(phoneModelKey())) delete args[name];
 	return { ...args, ...readSettings() };
 }
 

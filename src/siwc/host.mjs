@@ -6,6 +6,7 @@ import { createInference } from "./inference.mjs";
 export const ORIGIN = "http://127.0.0.1:6152";
 export const PANEL = ORIGIN + "/siri-llm/";
 const CALLBACK = ORIGIN + "/auth/callback";
+const RECEIPT = "SiriLLMAccountReceipt";
 // 只接收本应用的检查或授权。其他本地客户端的回调不进入脚本。
 export const CALLBACK_PATTERN = String.raw`^http:\/\/127\.0\.0\.1:6152\/auth\/callback\?(?:check=siri_llm_[\w-]+|(?:[^#]*&)?state=siri_llm_[\w-]+(?:&[^#]*)?)$`;
 export const LOCAL_PATTERN = String.raw`^http:\/\/127\.0\.0\.1:6152\/siri-llm\/(?:action)?$`;
@@ -108,5 +109,24 @@ export function createHost(storage = globalThis.$persistentStore, send = request
 			return { accounts: [], activeId: null, unavailable: true };
 		}
 	}
-	return { ...inference, status, callback, action, pageTicket };
+	// 只记录账号接口生成过哪一版名称，不存千问 ID、请求头或名称明文。
+	// 这不是 iOS 已更新界面的证明，诊断存储失败也不能阻断账号响应。
+	const tag = (id, name) => sha256(JSON.stringify([id, name]));
+	function recordName(id, name, identified) {
+		try {
+			storage.write(id ? (identified ? "sent:" : "unknown:") + tag(id, name) : "", RECEIPT);
+		} catch {}
+	}
+	function nameStatus(id, name) {
+		try {
+			const receipt = storage.read(RECEIPT);
+			const current = tag(id, name);
+			if (receipt === "sent:" + current) return "sent";
+			if (receipt === "unknown:" + current) return "unknown";
+			return "pending";
+		} catch {
+			return "unavailable";
+		}
+	}
+	return { ...inference, status, callback, action, pageTicket, recordName, nameStatus };
 }

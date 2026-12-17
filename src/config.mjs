@@ -3,7 +3,7 @@ import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
 import { customProviderId, parseProviderId, readCustom, resolveCustom } from "./custom.mjs";
 import { DEFAULT_VISION_PROMPT } from "./vision.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS, resolveProviderName, resolveServerTools } from "./providers.mjs";
-import { isSubscription, phonePlan } from "./siwc/runtime.mjs";
+import { isSubscription, phoneModelKey, phonePlan } from "./siwc/runtime.mjs";
 import { buildChatThinkingBody, buildImageThinkingExtra, findThinkingEntry } from "./thinking.mjs";
 import { isGeminiURL, normalizeRelayURL } from "./urls.mjs";
 
@@ -187,7 +187,7 @@ function resolveBuiltin(name, text) {
 		if (status?.unavailable) return failed("无法读取本机 ChatGPT 授权，请检查 Surge 存储。");
 		if (!account?.id || !account.signedIn) return failed("请在本机订阅面板登录并选择 ChatGPT 账号。");
 		if (!account.enabled) return failed("请重新登录 ChatGPT 并授权使用订阅额度。");
-		return { ok: true, provider: name, label: preset.label, format: preset.format, model, vision: preset.vision, site: preset.site, accountId: account.id, accountLabel: account.label };
+		return { ok: true, provider: name, label: preset.label, format: preset.format, model: text(phoneModelKey(account.id)) || model, vision: preset.vision, site: preset.site, accountId: account.id, accountLabel: account.label };
 	}
 	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");
 	const body = preset.body?.(model) ?? {};

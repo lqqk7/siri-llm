@@ -15,6 +15,7 @@ test("仅注册本机宿主后显示订阅入口，刷新不丢草稿，测试�
 	const calls = [];
 	registerPhonePlan({
 		status: () => status,
+		listModels: async () => [{ slug: "vision", display_name: "视觉模型" }],
 		ask: async input => {
 			calls.push(input);
 			return { text: "pong", model: "auto", toolCalls: [] };
@@ -68,7 +69,7 @@ test("仅注册本机宿主后显示订阅入口，刷新不丢草稿，测试�
 	panel.button("保存").click();
 	await panel.settle();
 	assert.deepEqual(readSettings(), { Provider: "siwc" });
-	assert.deepEqual(await handleApi("models"), { ok: true, models: ["auto"], hidden: [] });
+	assert.deepEqual(await handleApi("models"), { ok: true, models: ["auto", "vision"], labels: { vision: "视觉模型" }, accountId: "local", hidden: [] });
 	assert.equal((await handleApi("draw")).ok, false);
 	panel.go("概览");
 	assert.equal(panel.heroValue("当前账号"), "A*** 01");
@@ -81,6 +82,82 @@ test("仅注册本机宿主后显示订阅入口，刷新不丢草稿，测试�
 	assert.equal(surge.calls.length, 0);
 });
 
+test("订阅选择以当前账号目录为准，草稿、保存、切换和恢复自动互不串号", async () => {
+	surge.reset();
+	const state = { activeId: "one", accounts: ["one", "two"].map(id => ({ id, signedIn: true, enabled: true })) };
+	const calls = [];
+	let switchDuringList = false;
+	registerPhonePlan({
+		status: () => state,
+		listModels: async () => {
+			if (switchDuringList) state.activeId = "two";
+			return [{ slug: "model-v", display_name: "Vision" }, { slug: "other", display_name: "Other" }];
+		},
+		ask: async ({ model }) => { calls.push(model); return { model, text: "OK", toolCalls: [] }; },
+	});
+	const set = { Provider: "siwc", SiwcModel: "model-v" };
+	const save = (accountId, values = set) => handleApi("save", JSON.stringify({ set: values, accountId }));
+	const draft = JSON.stringify({ values: set, accountId: "one" });
+	assert.equal(buildView().values.SiwcModel, "auto");
+	assert.equal((await handleApi("test", draft)).model, "model-v");
+	assert.deepEqual(calls, ["model-v"]);
+	assert.deepEqual(readSettings(), {});
+	await assert.rejects(save("one", { ...set, SiwcModel: "unknown" }), /模型/);
+	await assert.rejects(save("one", { ...set, SiwcModel: "bad/slug" }), /模型/);
+	await assert.rejects(save(undefined), /账号/);
+	await assert.rejects(save("two"), /账号/);
+	assert.deepEqual(readSettings(), {});
+	const view = await save("one");
+	assert.equal(view.config.model, "model-v");
+	assert.equal(view.values.SiwcModel, "model-v");
+	assert.ok(view.saved.includes("SiwcModel"));
+	state.activeId = "two";
+	assert.equal(buildView().config.model, "auto");
+	assert.equal(buildView().values.SiwcModel, "auto");
+	assert.ok(!buildView().saved.some(name => name.includes("SiwcModel")));
+	await assert.rejects(handleApi("test", draft), /账号/);
+	assert.deepEqual(calls, ["model-v"]);
+	state.activeId = "one";
+	assert.equal(buildView().config.model, "model-v");
+	switchDuringList = true;
+	await assert.rejects(save("one", { SiwcModel: "other" }), /账号/);
+	state.activeId = "one";
+	assert.equal(buildView().config.model, "model-v");
+	assert.equal((await save("one", { SiwcModel: "auto" })).config.model, "auto");
+	assert.deepEqual(readSettings(), { Provider: "siwc" });
+});
+
+test("面板使用真实设置接口保存目录中的模型，测试、概览、账号名预览和恢复自动同步", async () => {
+	const calls = [];
+	registerPhonePlan({
+		status: () => ({ activeId: "a", accounts: [{ id: "a", label: "A*** 01", enabled: true, signedIn: true }] }),
+		listModels: async () => [{ slug: "auto", display_name: "Auto" }, { slug: "vision-v", display_name: "Vision" }],
+		ask: async input => {
+			calls.push(input.model);
+			return { text: "pong", model: input.model, toolCalls: [] };
+		},
+	});
+	const panel = await openPanel({ args: { Provider: "siwc", AccountText: "助手 · {model}" } });
+	const pick = async title => {
+		panel.cardButton("对话模型", "选择").click();
+		await panel.settle();
+		assert.deepEqual(panel.sheetItems(), ["自动", "Vision · vision-v"]);
+		panel.button(title).click();
+		panel.cardButton("测试连接", "发送测试").click();
+		await panel.settle();
+		panel.button("保存").click();
+		await panel.settle();
+	};
+	await pick("Vision · vision-v");
+	assert.equal(panel.heroValue("设置页账号名"), "助手 · vision-v");
+	assert.equal(panel.value("通用", "显示预览"), "助手 · vision-v");
+	assert.equal(buildView().config.model, "vision-v");
+	await pick("自动");
+	assert.equal(panel.value("通用", "显示预览"), "助手 · auto");
+	assert.equal(buildView().config.model, "auto");
+	assert.deepEqual(calls, ["vision-v", "auto"]);
+});
+
 test("本机订阅按需联网和识图，账号名预览随模板、固定名称及接管开关更新", async () => {
 	registerPhonePlan({
 		status: () => ({ activeId: "local", accounts: [{ id: "local", label: "A*** 01", enabled: true, signedIn: true }] }),
@@ -89,6 +166,8 @@ test("本机订阅按需联网和识图，账号名预览随模板、固定名�
 	const preview = () => panel.value("通用", "显示预览");
 	const type = text => panel.type(panel.input("通用", "账号名"), text);
 	assert.equal(panel.heroValue("设置页账号名"), "ChatGPT 订阅 · 本机");
+	assert.equal(panel.heroValue("账号接口"), "等待重新取名");
+	assert.match(panel.section("通用").textContent, /重新登录千问/);
 	assert.ok(!panel.hasHeroRow("余额"));
 	assert.equal(panel.isOn("联网搜索"), false);
 	assert.match(panel.section("对话模型").textContent, /图片会发给 ChatGPT/);
@@ -109,6 +188,7 @@ test("本机订阅按需联网和识图，账号名预览随模板、固定名�
 	await panel.settle();
 	assert.deepEqual(readSettings(), { EnableAccount: "0", WebSearch: "1", AccountText: "我的助手" });
 	assert.equal(panel.heroValue("设置页账号名"), "千问原账号");
+	assert.equal(panel.heroValue("账号接口"), "已关闭接管");
 	panel.toggle("设置页账号名");
 	panel.button("保存").click();
 	await panel.settle();

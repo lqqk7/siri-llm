@@ -145,9 +145,12 @@ export function client(boot) {
 	const missingItem = raw => ({ id: raw, label: "已删除的服务商", arg: "Missing_", model: "", missing: true, image: null });
 	const pickProvider = (read, name) => providers(read).find(item => item.id === read(name)) || (read(name).startsWith("custom:") ? missingItem(read(name)) : null);
 	const provider = () => pickProvider(val, "Provider") || view.providers[0];
+	// 仅本机订阅版需要账号和选模界面。源码预览没有编译标志，仍按宿主是否注册判断。
 	const phone = () => provider().id === "siwc";
 	const subscription = () => phone() || provider().id === "codex";
-	const phoneAccount = () => view.phonePlan?.accounts.find(a => a.id === view.phonePlan.activeId);
+	const phoneAccount = (plan = view.phonePlan) => plan?.accounts.find(a => a.id === plan.activeId);
+	const phoneModel = () => val("SiwcModel") || "auto";
+	const phoneContext = () => (phone() || Object.hasOwn(draft, "SiwcModel")) && view.phonePlan?.activeId ? { accountId: view.phonePlan.activeId } : {};
 	const phoneRows = () => {
 		const account = phoneAccount();
 		const state = view.phonePlan?.unavailable ? "存储不可用" : account?.enabled ? "已授权" : account?.signedIn ? "未授权订阅" : view.phonePlan?.pending ? "等待登录" : "未登录";
@@ -376,14 +379,18 @@ export function client(boot) {
 		const item = savedProvider();
 		const key = view.secrets[keyName(item)];
 		const blank = item.relay ? "未填写（中转可以不填）" : item.custom ? "未填写（可以不填）" : "未填写";
-		const rows = item.id === "siwc" ? phoneRows() : item.missing ? [] : [staticRow(item.id === "codex" ? "配对密钥" : "密钥", key ? "已填写" + (key.hint ? " " + key.hint : "") : blank, key || keyOptional(item) ? "" : "bad")];
+		const rows = globalThis.__SIRI_LLM_SIWC__ !== false && item.id === "siwc" ? phoneRows() : item.missing ? [] : [staticRow(item.id === "codex" ? "配对密钥" : "密钥", key ? "已填写" + (key.hint ? " " + key.hint : "") : blank, key || keyOptional(item) ? "" : "bad")];
 		if (status.balanceSupported) rows.push(row(label("余额"), h("span", { class: "value" }, ui.balanceBusy ? "查询中……" : status.balance || "查不到"), linkButton("刷新", refreshBalance)));
 		rows.push(staticRow("设置页账号名", status.accountName));
+		if (globalThis.__SIRI_LLM_SIWC__ !== false && item.id === "siwc") {
+			const delivery = { pending: "等待重新取名", sent: "已返回当前名称", unknown: "未识别千问账号", off: "已关闭接管", inactive: "订阅未就绪" };
+			rows.push(staticRow("账号接口", delivery[status.accountDelivery] || "状态不可用", status.accountDelivery === "sent" ? "good" : ""));
+		}
 		rows.push(staticRow("绘图", config.image ? (config.image.ok ? config.image.label + SEP + config.image.model : config.image.error) : "未启用", config.image && !config.image.ok ? "bad" : ""));
 		if (status.test) rows.push(staticRow("最近测试", status.test, status.testOk ? "good" : "bad"));
 		return card(
 			{},
-			h("div", { class: "hero" }, modelChip(item, config), grow(h("p", { class: "eyebrow" }, config.label || "还没选好服务商"), h("p", { class: "big" }, item.id === "siwc" ? "模型自动" : config.model || "没有模型")), badge(config.ok ? "已就绪" : "未配置", config.ok ? "good" : "bad")),
+			h("div", { class: "hero" }, modelChip(item, config), grow(h("p", { class: "eyebrow" }, config.label || "还没选好服务商"), h("p", { class: "big" }, item.id === "siwc" && (!config.model || config.model === "auto") ? "模型自动" : config.model || "没有模型")), badge(config.ok ? "已就绪" : "未配置", config.ok ? "good" : "bad")),
 			config.ok ? null : h("div", { class: "banner bad" }, icon("alert", 18), h("span", {}, config.error)),
 			list(rows),
 			actionRow(button({ text: "测试连接", primary: true, busy: ui.testBusy, disabled: testDisabled(), onclick: runTest }), button({ text: "模型设置", onclick: () => go("models") })),
@@ -605,12 +612,15 @@ export function client(boot) {
 		if (item.custom) return customCard(item);
 		const rows = [providerRow()];
 		if (item.missing) return group("对话模型", rows, "这个服务商已经删除了，请重新选一家。", MODEL_HINT);
-		if (item.id === "siwc") {
-			rows.push(...phoneRows(), staticRow("模型", "自动"), actionRow(
+		if (globalThis.__SIRI_LLM_SIWC__ !== false && item.id === "siwc") {
+			const model = phoneModel();
+			rows.push(...phoneRows());
+			rows.push(row(label("模型"), h("span", { class: "value" }, model === "auto" ? "自动" : model), testDisabled() ? null : linkButton("选择", () => pickModel("chat"))));
+			rows.push(actionRow(
 				h("a", { class: "link", href: "http://127.0.0.1:6152/siri-llm/", target: "_blank", rel: "noopener noreferrer" }, "登录或管理 ChatGPT"),
 				linkButton("刷新状态", reloadStatus),
 			));
-			return group("对话模型", rows, "在本机独立页面登录，返回后点「刷新状态」，再发送测试并保存。按需自动续期。支持文字、识图和带图追问，图片会发给 ChatGPT。");
+			return group("对话模型", rows, "登录后点「刷新状态」。可保留「自动」，或选择当前账号的模型并点「保存」。订阅授权按需自动续期。支持文字、识图和带图追问，图片会发给 ChatGPT。");
 		}
 		if (item.id === "codex") {
 			rows.push(textRow({ title: "Mac 地址", name: "CodexURL", placeholder: "http://127.0.0.1:8765/v1" }));
@@ -816,7 +826,7 @@ export function client(boot) {
 		const on = featureOn(item);
 		if (subscription() && item.id === "vision") item = { ...item, on: phone() ? "打开：发送照片给 ChatGPT 识别。" : "打开：本机提示不支持识图，不上传照片。" };
 		if (subscription() && item.id === "chat") item = { ...item, on: phone() ? "打开：支持文字和带图追问。" : "打开：使用 ChatGPT 订阅回答文字问题。" };
-		if (phone() && item.id === "account") item = { ...item, on: "打开：在「设置 → 通用」自定义账号名。" };
+		if (globalThis.__SIRI_LLM_SIWC__ !== false && phone() && item.id === "account") item = { ...item, on: "打开后在面板「设置 → 通用」填写账号名。保存后，若系统仍显示原账号，请在 iOS 设置里重新登录千问。" };
 		return h(
 			"section",
 			{ class: "card" },
@@ -841,11 +851,11 @@ export function client(boot) {
 		const name = "AccountText";
 		const title = "账号名";
 		const placeholder = "{model} · {balance}";
-		if (!phone()) return [textRow({ title, name, placeholder })];
+		if (globalThis.__SIRI_LLM_SIWC__ === false || !phone()) return [textRow({ title, name, placeholder })];
 		const preview = h("span", { class: "value" });
 		const update = () => {
-			const { label, model } = provider();
-			const fields = { provider: label, model, account: phoneAccount()?.label };
+			const { label } = provider();
+			const fields = { provider: label, model: phoneModel(), account: phoneAccount()?.label };
 			const template = val(name).trim();
 			const parts = template === placeholder ? [] : template.split(SEP);
 			const rendered = parts.map(part => {
@@ -884,7 +894,7 @@ export function client(boot) {
 		return group(
 			"通用",
 			rows,
-			"最多等待：要等模型写完才会显示，范围 " + view.limits.timeout.min + " 到 " + view.limits.timeout.max + "。\n" + (phone() ? "在「接管」打开「设置页账号名」。iOS 设置 → 千问显示固定文字或模板，如 {provider} · {account}。{account} 为脱敏别名，{model} 为模型名。" : (provider().id === "codex" ? "连接 Mac 使用直连，桥接最多等待 55 秒。\n" : "请求策略：连不上时，填你的代理策略组名称。\n") + "账号名：显示在 iOS 设置里千问的账号处。可以用 {provider} 服务商、{model} 模型名、{balance} 余额，用「 · 」隔开；某一段是空的就不显示。"),
+			"最多等待：要等模型写完才会显示，范围 " + view.limits.timeout.min + " 到 " + view.limits.timeout.max + "。\n" + (globalThis.__SIRI_LLM_SIWC__ !== false && phone() ? "打开「接管 → 设置页账号名」，填写固定文字或模板。{account} 是脱敏别名，{model} 是所选型号或 auto。\n保存后若仍显示原账号，请在 iOS 设置 → 千问中重新登录千问，再打开本面板查看「概览 → 账号接口」。" : (provider().id === "codex" ? "连接 Mac 使用直连，桥接最多等待 55 秒。\n" : "请求策略：连不上时，填你的代理策略组名称。\n") + "账号名：显示在 iOS 设置里千问的账号处。可以用 {provider} 服务商、{model} 模型名、{balance} 余额，用「 · 」隔开；某一段是空的就不显示。"),
 		);
 	};
 
@@ -1063,18 +1073,19 @@ export function client(boot) {
 	async function save() {
 		saving = true;
 		syncBar();
-		const result = await api("save", { set: draft });
+		const result = await api("save", { set: draft, ...phoneContext() });
 		saving = false;
 		if (!result.ok) {
 			syncBar();
 			return toast(result.error, "bad");
 		}
+		const renamed = result.status?.accountDelivery === "pending" && (Object.hasOwn(draft, "AccountText") || Object.hasOwn(draft, "EnableAccount"));
 		view = result;
 		draft = {};
 		ui.promptMode = {};
 		renderAll();
 		syncBar();
-		toast("已保存");
+		toast(renamed ? "已保存。若名称未刷新，请重新登录千问" : "已保存");
 		refreshBalance();
 	}
 
@@ -1097,7 +1108,15 @@ export function client(boot) {
 	async function reloadStatus() {
 		const result = await api("state");
 		if (result.ok && view) {
+			// 换号或撤销授权时，只丢弃旧账号的模型选择，其他未保存设置照常保留。
+			if (view.phonePlan?.activeId !== result.phonePlan?.activeId || (phoneAccount()?.enabled && !phoneAccount(result.phonePlan)?.enabled)) {
+				delete draft.SiwcModel;
+				if (ui.sheet?.phone) closeSheet();
+				ui.testResult = null;
+				syncBar();
+			}
 			view.phonePlan = result.phonePlan;
+			if (view.phonePlan) view.values.SiwcModel = result.values.SiwcModel || "auto";
 			applyRuntime(result);
 			if (phone()) {
 				renderOne("model");
@@ -1127,7 +1146,7 @@ export function client(boot) {
 		ui.testResult = null;
 		renderOne("hero");
 		renderOne("test");
-		ui.testResult = await api("test", { values: draft, prompt: ui.testText });
+		ui.testResult = await api("test", { values: draft, prompt: ui.testText, ...phoneContext() });
 		ui.testBusy = false;
 		renderOne("hero");
 		renderOne("test");
@@ -1195,7 +1214,7 @@ export function client(boot) {
 	 */
 	async function pickModel(target) {
 		const name = target === "image" ? "ImageModel" : modelName(provider());
-		const sheet = { target, query: "", models: [], hidden: [], showAll: false };
+		const sheet = { target, query: "", models: [], hidden: [], showAll: false, phone: target === "chat" && phone() };
 		ui.sheet = sheet;
 		const items = h("div", { class: "list boxed" });
 		const search = h("input", {
@@ -1217,7 +1236,13 @@ export function client(boot) {
 		function fill() {
 			const query = sheet.query.trim().toLowerCase();
 			const pool = sheet.showAll ? [...sheet.models, ...sheet.hidden].sort() : sheet.models;
-			const shown = pool.filter(id => id.toLowerCase().includes(query));
+			const display = id => {
+				if (!sheet.phone) return id;
+				if (id === "auto") return "自动";
+				const label = Object.hasOwn(sheet.labels, id) ? sheet.labels[id] : "";
+				return label && label !== id ? label + SEP + id : id;
+			};
+			const shown = pool.filter(id => id.toLowerCase().includes(query) || display(id).toLowerCase().includes(query));
 			const rows = shown.length
 				? shown.slice(0, 200).map(id =>
 						h(
@@ -1227,11 +1252,15 @@ export function client(boot) {
 								class: "row pick",
 								onclick: () => {
 									edit(name, id);
+									if (sheet.phone) {
+										ui.testResult = null;
+										renderOne("test");
+									}
 									closeSheet();
 									renderOne(target === "image" ? "image" : "model");
 								},
 							},
-							id,
+							display(id),
 						),
 					)
 				: [h("div", { class: "row wait" }, pool.length || sheet.hidden.length ? "没有匹配的模型" : "服务商没有返回任何模型")];
@@ -1254,12 +1283,17 @@ export function client(boot) {
 			items.replaceChildren(...rows);
 		}
 
-		const result = await api("models", { values: draft, target });
+		const result = await api("models", { values: draft, target, ...phoneContext() });
 		if (ui.sheet !== sheet) return;
 		if (!result.ok) {
 			body.replaceChildren(h("p", { class: "sheet-note bad" }, result.error));
 			return;
 		}
+		if (sheet.phone && result.accountId !== view.phonePlan.activeId) {
+			body.replaceChildren(h("p", { class: "sheet-note bad" }, "ChatGPT 账号已切换，请刷新状态后重新选择。"));
+			return;
+		}
+		sheet.labels = result.labels || {};
 		sheet.models = result.models;
 		sheet.hidden = result.hidden || [];
 		if (result.meta && Object.keys(result.meta).length > 0) {

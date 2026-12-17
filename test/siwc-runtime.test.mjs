@@ -7,11 +7,13 @@ import { bundleOptions } from "../bundle-options.mjs";
 import { PANEL, ORIGIN, request } from "../src/siwc/host.mjs";
 import { modules, FILE, VERSION } from "../src/siwc/module.mjs";
 import { createSurge } from "./surge-env.mjs";
+import { openPanel } from "./panel-harness.mjs";
+import { runPage } from "./fake-dom.mjs";
 import { AGENTS, joinDeltas, parseFrames, siriBody, visionBody } from "./helpers.mjs";
 
 const { outputFiles } = await build({
 	...bundleOptions, entryPoints: { "SiriLLM.siwc": "src/siwc/entry.mjs" }, write: false,
-	define: { __SIRI_LLM_VERSION__: JSON.stringify(VERSION) },
+	define: { __SIRI_LLM_VERSION__: JSON.stringify(VERSION), "globalThis.__SIRI_LLM_SIWC__": "true" },
 });
 const code = new vm.Script(outputFiles[0].text);
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -41,7 +43,7 @@ function setup(respondToModel) {
 		if (path === issuer + "/.well-known/jwks.json") return { keys: [{ kid: "fixture", ...publicKey.export({ format: "jwk" }) }] };
 		if (path === issuer + "/.well-known/openid-configuration") return { issuer, revocation_endpoint: issuer + "/oauth/revoke" };
 		if (path === issuer + "/oauth/revoke") return "";
-		if (path === api + "/models") return { models: [{ visibility: "list", display_name: "Test", slug: "test-model" }] };
+		if (path === api + "/models") return { models: [{ visibility: "list", display_name: "Test", slug: "test-model" }, { visibility: "list", display_name: "Second", slug: "second-model" }] };
 		if (path === api + "/responses") return respondToModel?.(JSON.parse(opts.body)) ?? 'data: {"type":"response.output_text.delta","delta":"OK"}\n\ndata: {"type":"response.completed","response":{"status":"completed"}}\n\n';
 		throw new Error("未预期的外部请求");
 	}
@@ -99,12 +101,15 @@ function setup(respondToModel) {
 		assert.match(html, /已授权订阅/);
 		return html.match(/data-kind="smoke" data-account-id="([\w-]+)"/)[1];
 	}
-	async function save(set) {
+	async function panelApi(action, body = {}) {
 		const entry = await run("https://oauth2-open.qianwen.com/gateway/oauth/banned");
 		const panelToken = new URL(entry.headers.Location).searchParams.get("t");
-		const result = await run("https://siri-llm.invalid/siri-llm/api/save", "POST", { "X-Siri-Token": panelToken }, JSON.stringify({ set }));
+		const result = await run("https://siri-llm.invalid/siri-llm/api/" + action, "POST", { "X-Siri-Token": panelToken }, JSON.stringify(body));
 		assert.equal(result.status, 200);
-		const data = JSON.parse(result.body);
+		return JSON.parse(result.body);
+	}
+	async function save(set, accountId) {
+		const data = await panelApi("save", { set, accountId });
 		assert.equal(data.config.ok, true);
 		return data;
 	}
@@ -116,7 +121,7 @@ function setup(respondToModel) {
 		return { frames, ...joinDeltas(frames) };
 	}
 	const sent = () => calls.filter(c => c.url === api + "/responses").map(c => JSON.parse(c.body));
-	return { s, logs, calls, visible, run, action, login, page, save, ask, sent };
+	return { s, logs, calls, visible, run, action, login, page, panelApi, save, ask, sent };
 }
 
 test("免证书模块只匹配本机面板及自己的 6152 回调，两个模块锁定同一脚本路径", () => {
@@ -176,6 +181,37 @@ test("同一个 Surge 产物跨多个 WebView 串联授权、验签、轮换、�
 	assert.doesNotMatch(JSON.stringify([f.logs, f.visible, f.s.notifications, Array.from(f.s.store)]), /secret-original|secret-new|test-code|test@example\.com|fixture-only.{1,15}eyJ/);
 });
 
+test("打包后的面板完成选模、保存、账号名返回及重新读取状态", async () => {
+	const f = setup();
+	await f.login();
+	await f.save({ Provider: "siwc" });
+	const entry = await f.run("https://oauth2-open.qianwen.com/gateway/oauth/banned");
+	const html = (await f.run(entry.headers.Location)).body;
+	const script = [...html.matchAll(/<script nonce="[^"]+">([\s\S]+?)<\/script>/g)].at(-1)[1];
+	const panel = await openPanel({
+		runner: env => runPage(script, env),
+		transport: async (action, init) => {
+			const result = await f.run("https://siri-llm.invalid/siri-llm/api/" + action, "POST", init.headers, init.body);
+			return { status: result.status, json: async () => JSON.parse(result.body) };
+		},
+	});
+	panel.cardButton("对话模型", "选择").click();
+	await panel.settle();
+	assert.deepEqual(panel.sheetItems(), ["自动", "Test · test-model", "Second · second-model"]);
+	panel.button("Second · second-model").click();
+	panel.type(panel.input("通用", "账号名"), "我的助手 · {model}");
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(panel.heroValue("设置页账号名"), "我的助手 · second-model");
+	assert.equal(panel.heroValue("账号接口"), "等待重新取名");
+	const reply = await f.run("https://oauth2-open.qianwen.com/gateway/oauth2/me", "GET", { authorization: "Bearer h." + b64({ sub: "987" }) + ".s" });
+	assert.deepEqual(JSON.parse(reply.body), { id: "987", name: "我的助手 · second-model" });
+	panel.cardButton("对话模型", "刷新状态").click();
+	await panel.settle();
+	assert.equal(panel.heroValue("账号接口"), "已返回当前名称");
+	assert.equal(f.sent().length, 0, "选模和取名不触发推理");
+});
+
 test("原面板保存本机订阅和固定账号名，设置页保留原账号 ID，关闭接管后放行", async () => {
 	const f = setup();
 	await f.login();
@@ -184,14 +220,28 @@ test("原面板保存本机订阅和固定账号名，设置页保留原账号 I
 	const saved = await f.save(settings);
 	for (const [key, value] of Object.entries(settings)) assert.equal(saved.values[key], value, key);
 	assert.equal(saved.status.accountName, name);
+	assert.equal(saved.status.accountDelivery, "pending");
 	const account = () => f.run("https://oauth2-open.qianwen.com/gateway/oauth2/me", "GET", { authorization: "Bearer h." + b64({ sub: "12345" }) + ".s" });
 	const before = f.calls.length;
 	const result = await account();
 	assert.equal(result.status, 200);
+	assert.equal(result.headers["Cache-Control"], "no-store");
 	assert.deepEqual(JSON.parse(result.body), { id: "12345", name });
+	assert.equal((await f.panelApi("state")).status.accountDelivery, "sent");
+	assert.doesNotMatch(f.s.store.get("SiriLLMAccountReceipt"), /12345|我的 ChatGPT|secret-/);
+	const second = await f.save({ AccountText: "小助手 · {model}" });
+	assert.equal(second.status.accountName, "小助手 · auto");
+	assert.equal(second.status.accountDelivery, "pending");
+	assert.equal((await f.panelApi("state")).status.accountDelivery, "pending");
+	assert.equal(JSON.parse((await account()).body).name, "小助手 · auto");
+	assert.equal((await f.panelApi("state")).status.accountDelivery, "sent");
 	const off = await f.save({ EnableAccount: "0" });
 	assert.equal(off.status.accountName, "千问原账号");
+	assert.equal(off.status.accountDelivery, "off");
 	assert.deepEqual(Object.keys(await account()), []);
+	assert.equal((await f.save({ EnableAccount: "1" })).status.accountDelivery, "pending");
+	await f.run("https://oauth2-open.qianwen.com/gateway/oauth2/me", "GET");
+	assert.equal((await f.panelApi("state")).status.accountDelivery, "unknown");
 	assert.equal(f.calls.length, before, "本机账号名不查询订阅或余额");
 });
 
@@ -312,6 +362,30 @@ test("本机订阅开启联网时发送 web_search 并把搜索来源转为 Siri
 	assert.ok(!("tools" in f.sent()[2]));
 	assert.equal(off.json.content, "OK");
 	assert.deepEqual(citations(off.frames), []);
+});
+
+test("本机订阅目录、手选、模板、视觉联网、纯文字和恢复自动使用同一账号", async () => {
+	const f = setup();
+	const accountId = await f.login();
+	const catalog = await f.panelApi("models", { values: { Provider: "siwc" }, target: "chat", accountId });
+	assert.deepEqual(catalog, { ok: true, accountId, models: ["auto", "test-model", "second-model"], labels: { "test-model": "Test", "second-model": "Second" }, hidden: [] });
+	const view = await f.save({ Provider: "siwc", SiwcModel: "second-model", WebSearch: "1", AccountText: "助手 · {model}" }, accountId);
+	assert.equal(view.config.model, "second-model");
+	assert.equal(view.status.accountName, "助手 · second-model");
+	await f.page();
+	assert.equal(JSON.parse((await f.action({ kind: "smoke", accountId })).body).model, "second-model");
+	const account = await f.run("https://oauth2-open.qianwen.com/gateway/oauth2/me?lang=zh", "GET", { Authorization: "Bearer h." + b64({ sub: "789" }) + ".s" });
+	assert.deepEqual(JSON.parse(account.body), { id: "789", name: "助手 · second-model" });
+	assert.equal((await f.ask(visionBody([photo]), AGENTS.vision)).json.content, "OK");
+	assert.deepEqual(f.sent()[1].tools, [{ type: "web_search" }]);
+	await f.save({ WebSearch: "0" });
+	await f.ask(siriBody([text("你好")]));
+	assert.equal(f.sent()[2].tools, undefined);
+	const reset = await f.save({ SiwcModel: "auto" }, accountId);
+	assert.equal(reset.status.accountName, "助手 · auto");
+	assert.equal(reset.status.accountDelivery, "pending");
+	await f.ask(siriBody([text("你好")]));
+	assert.deepEqual(f.sent().map(r => r.model), ["second-model", "second-model", "second-model", "test-model"]);
 });
 
 test("本机订阅退出时只清除本账号的照片和前文，保留其他账号和 API 会话", async () => {

@@ -8,3 +8,6 @@ export function registerPhonePlan(plan) {
 }
 
 export const isSubscription = name => name === "siwc" || name === "codex";
+
+// 只用设备上随机生成的账号编号隔离面板选择，不保存邮箱、访问令牌或服务端账号标识。
+export const phoneModelKey = (id = "") => "SiwcModel@" + id;

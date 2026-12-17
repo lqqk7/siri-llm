@@ -15,7 +15,7 @@ import { describeEntry, describeTest } from "./panel.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS, resolveProviderName } from "./providers.mjs";
 import { clearSettings, loadArgs, readSettings, saveSettings } from "./settings.mjs";
 import { isSettingName, normalizeValues } from "./settings-rules.mjs";
-import { phonePlan } from "./siwc/runtime.mjs";
+import { phoneModelKey, phonePlan } from "./siwc/runtime.mjs";
 import { readState, recordTest, resetStats } from "./state.mjs";
 import { testModel } from "./test-model.mjs";
 import { THINKING_CATALOG } from "./thinking.mjs";
@@ -90,6 +90,13 @@ export function buildView() {
 	const state = readState();
 	const values = {};
 	const secrets = {};
+	const phoneStatus = phonePlan?.status();
+	const saved = Object.keys(readSettings()).filter(name => !name.startsWith(phoneModelKey()));
+	if (phoneStatus) {
+		const selected = phoneStatus.activeId && args[phoneModelKey(phoneStatus.activeId)];
+		values.SiwcModel = selected || "auto";
+		if (selected) saved.push("SiwcModel");
+	}
 	for (const [name, value] of Object.entries(DEFAULTS)) {
 		if (SECRET_NAMES.has(name)) {
 			const key = (args[name] ?? "").replace(/^Bearer\s+/i, "");
@@ -125,6 +132,9 @@ export function buildView() {
 	const test = state.test?.provider === cfg.provider && state.test?.model === cfg.model ? state.test : null;
 	const records = Array.isArray(state.history) ? state.history : [];
 	const finished = records.filter(entry => entry.ok === true && typeof entry.ms === "number");
+	const phone = cfg.provider === "siwc";
+	const accountOff = phone && values.EnableAccount === "0";
+	const accountName = accountOff ? "千问原账号" : describeAccount(cfg, balance);
 	const total = (state.ok ?? 0) + (state.fail ?? 0);
 	const stats = {
 		ok: state.ok ?? 0,
@@ -139,9 +149,9 @@ export function buildView() {
 		version: VERSION,
 		values,
 		secrets,
-		saved: Object.keys(readSettings()),
+		saved,
 		providers: describeProviders(),
-		...(phonePlan && { phonePlan: phonePlan.status() }),
+		...(phoneStatus && { phonePlan: phoneStatus }),
 		builtin: { plain: defaultSystemPrompt(false), draw: defaultSystemPrompt(true), compose: DEFAULT_COMPOSE_PROMPT, vision: DEFAULT_VISION_PROMPT },
 		limits: { timeout: TIMEOUT, custom: MAX_CUSTOM },
 		defaults: { userAgent: USER_AGENT },
@@ -158,7 +168,8 @@ export function buildView() {
 			testOk: test ? test.ok : null,
 			balance: balance ?? null,
 			balanceSupported,
-			accountName: cfg.provider === "siwc" && values.EnableAccount === "0" ? "千问原账号" : describeAccount(cfg, balance),
+			accountName,
+			...(phone && { accountDelivery: accountOff ? "off" : !cfg.ok ? "inactive" : phonePlan.nameStatus?.(cfg.accountId, accountName) ?? "pending" }),
 		},
 	};
 }
@@ -177,9 +188,14 @@ function checkPairing(current, set, remove = []) {
  * @returns {Record<string, string>} 参数
  * @throws {ApiError} 草稿里有不合规矩的值时
  */
-function draftArgs(values) {
+function draftArgs(values, accountId) {
 	const { values: clean, errors } = normalizeValues(values ?? {});
 	if (errors.length > 0) throw new ApiError(errors.map(item => item.error).join("\n"));
+	if (accountId !== undefined || clean.SiwcModel) checkPhoneAccount(accountId);
+	if (clean.SiwcModel) {
+		clean[phoneModelKey(accountId)] = clean.SiwcModel;
+		delete clean.SiwcModel;
+	}
 	const current = loadArgs();
 	checkPairing(current, clean);
 	return { ...current, ...clean };
@@ -210,7 +226,7 @@ function withPlaceholderModels(args) {
  * @returns {object} 保存后的面板信息
  * @throws {ApiError} 有不合规矩的值时（一项都不保存）
  */
-function save({ set = {}, remove = [] }) {
+async function save({ set = {}, remove = [], accountId }) {
 	const { values, errors } = normalizeValues(set);
 	if (errors.length > 0) throw new ApiError(errors.map(item => item.error).join("\n"));
 	if (!Array.isArray(remove) || remove.some(name => !isSettingName(name))) throw new ApiError("要恢复的设置项不对。");
@@ -218,8 +234,21 @@ function save({ set = {}, remove = [] }) {
 		const status = phonePlan?.status();
 		if (!status?.accounts.some(account => account.id === status.activeId && account.enabled)) throw new ApiError("请先登录 ChatGPT 并授权本机使用订阅额度。");
 	}
+	if (accountId !== undefined || values.SiwcModel || remove.includes("SiwcModel")) checkPhoneAccount(accountId);
+	if (globalThis.__SIRI_LLM_SIWC__ !== false && (values.SiwcModel || remove.includes("SiwcModel"))) {
+		const key = phoneModelKey(accountId);
+		if (values.SiwcModel === "auto" || remove.includes("SiwcModel")) {
+			remove = [...remove.filter(name => name !== "SiwcModel"), key];
+		} else {
+			const catalog = await availableModels(accountId);
+			if (!catalog.some(row => row.slug === values.SiwcModel)) throw new ApiError("当前账号没有这个模型，请重新选择。");
+			values[key] = values.SiwcModel;
+		}
+		delete values.SiwcModel;
+	}
 	checkPairing(readSettings(), values, remove);
 	saveSettings({ set: values, remove });
+	if (["EnableAccount", "Provider", "AccountText"].some(key => Object.hasOwn(values, key) || remove.includes(key))) phonePlan?.recordName?.();
 	return buildView();
 }
 
@@ -228,8 +257,8 @@ function save({ set = {}, remove = [] }) {
  * @param {{values?:object,prompt?:string}} body values 是草稿；prompt 是要问的话，不填就问 pong
  * @returns {Promise<object>} { ok, label, model, ms, reply | error }
  */
-async function test({ values, prompt }) {
-	const cfg = resolveConfig(draftArgs(values));
+async function test({ values, prompt, accountId }) {
+	const cfg = resolveConfig(draftArgs(values, accountId));
 	if (!cfg.ok) return { ok: false, error: plain(cfg.error) };
 	const text = typeof prompt === "string" ? prompt.trim().slice(0, 2000) : "";
 	const { reply, sources, ...result } = await testModel(cfg, { ...(text && { text }), timeout: Math.min(cfg.timeout, WAIT.test) });
@@ -242,8 +271,8 @@ async function test({ values, prompt }) {
  * @param {{values?:object,target?:"chat"|"image"}} body values 是草稿；target 是给对话还是给绘图选
  * @returns {Promise<object>} { ok, models, hidden } 或 { ok: false, error }。选对话模型时，名字看起来不是对话的（嵌入、语音、画图……）放在 hidden 里，其余在 models 里；选绘图模型时全在 models 里
  */
-async function models({ values, target }) {
-	const args = withPlaceholderModels(draftArgs(values));
+async function models({ values, target, accountId }) {
+	const args = withPlaceholderModels(draftArgs(values, accountId));
 	let source;
 	if (target === "image") {
 		const image = resolveImageConfig(args);
@@ -254,15 +283,38 @@ async function models({ values, target }) {
 	} else {
 		source = resolveConfig(args);
 		if (!source.ok) return { ok: false, error: plain(source.error) };
-		if (source.provider === "siwc") return { ok: true, models: ["auto"], hidden: [] };
 	}
 	try {
+		if (globalThis.__SIRI_LLM_SIWC__ !== false && source.provider === "siwc") {
+			const rows = await availableModels(source.accountId);
+			const labels = Object.fromEntries(rows.map(row => [row.slug, row.display_name]));
+			return { ok: true, models: ["auto", ...rows.map(row => row.slug)], hidden: [], labels, accountId: source.accountId };
+		}
 		const { models: all, meta } = await listModelsWithMeta(source, { timeout: WAIT.models });
 		const extra = Object.keys(meta).length > 0 ? { meta } : {};
 		return target === "image" ? { ok: true, models: all, hidden: [], ...extra } : { ok: true, models: all.filter(isChatModel), hidden: all.filter(id => !isChatModel(id)), ...extra };
 	} catch (error) {
 		return { ok: false, error: failureText(error) };
 	}
+}
+
+function checkPhoneAccount(accountId) {
+	const status = phonePlan?.status();
+	if (!accountId || status?.activeId !== accountId || !status.accounts.some(a => a.id === accountId && a.enabled)) {
+		throw new ApiError("ChatGPT 账号已切换或退出，请刷新状态再试。");
+	}
+}
+
+async function availableModels(accountId) {
+	checkPhoneAccount(accountId);
+	let rows;
+	try {
+		rows = await phonePlan.listModels({ timeout: WAIT.models });
+	} catch {
+		throw new ApiError("无法获取当前账号的 ChatGPT 模型，请检查网络与授权后重试。");
+	}
+	checkPhoneAccount(accountId);
+	return rows.filter(row => row.slug !== "auto");
 }
 
 /**
@@ -309,6 +361,7 @@ const ACTIONS = {
 	/** 清掉面板里保存的设置，改回用模块参数（自定义服务商没有模块参数可退，保留） */
 	reset: () => {
 		clearSettings({ keepCustom: true });
+		phonePlan?.recordName?.();
 		return buildView();
 	},
 	/** 清除累计次数、最近一次请求和测试结果 */

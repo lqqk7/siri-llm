@@ -1,8 +1,10 @@
 import { headerOf } from "../headers.mjs";
+import { readSettings } from "../settings.mjs";
 import { random } from "./crypto.mjs";
 import { CALLBACK_PATTERN, ORIGIN, PANEL } from "./host.mjs";
+import { phoneModelKey } from "./runtime.mjs";
 
-// 这里只提供账号操作及一次固定的用户主动测试。不会读取密钥、接受自定义提示词或切换 Siri 服务商。
+// 这里只提供账号操作及一次固定的用户主动测试。仅使用当前账号的模型选择，不接受自定义提示词或切换 Siri 服务商。
 const common = {
 	"Cache-Control": "no-store",
 	"Referrer-Policy": "no-referrer",
@@ -125,8 +127,9 @@ async function action(request, host) {
 	if (accountId !== undefined && (typeof accountId !== "string" || !/^[\w-]+$/.test(accountId))) return deny();
 	if (kind === "smoke") {
 		if (!accountId || accountId !== host.status().activeId) return deny();
+		const selected = readSettings()[phoneModelKey(accountId)] || "auto";
 		try {
-			const { model, text } = await host.ask({ timeout: 38, messages: [{ role: "user", parts: [{ type: "text", text: "请只回复 OK" }] }] });
+			const { model, text } = await host.ask({ model: selected, timeout: 38, messages: [{ role: "user", parts: [{ type: "text", text: "请只回复 OK" }] }] });
 			return json(200, { ok: true, passed: text.trim() === "OK", model });
 		} catch (error) {
 			return json(200, { ok: false, error: error.message });
