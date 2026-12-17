@@ -1,4 +1,5 @@
 import { extractAnnotations } from "../llm.mjs";
+import { EFFORTS, commonEfforts, effortLevels } from "./effort.mjs";
 import { validPhoto } from "./photo.mjs";
 
 // https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference
@@ -27,11 +28,15 @@ function unsupported({ images, webSearch } = {}) {
 }
 
 // 只解释已知错误码，不将回显的请求体、凭据或服务端诊断交给面板。
-function upstreamError(code, status, question) {
+function upstreamError(error, status, question) {
+	const code = error?.code;
 	if (code === "subscription_sharing_usage_limit_exceeded") fail("已达到当前应用或账号的使用限制，请查看 ChatGPT 设置中的用量。");
 	if (code === "subscription_sharing_usage_unavailable") fail("暂时无法核对 ChatGPT 用量，请稍后重试。");
 	if (code === "subscription_sharing_user_not_eligible") fail("当前账号、工作区或区域不允许使用该 ChatGPT 订阅功能。");
 	if (code === "subscription_sharing_invalid_user" || status === 401) fail(LOGIN);
+	if (["reasoning.effort", "reasoning_effort", "reasoning[effort]"].includes(error?.param) || code === "unsupported_reasoning_effort") {
+		fail("当前账号或模型不支持所选思考强度，请切换为「自动」后重试。");
+	}
 	if (code === "subscription_sharing_unsupported_capability" || code === "unsupported_tool" || code === "unsupported_value") unsupported(question);
 	if ([400, 403, 422].includes(status)) {
 		if (question?.webSearch) fail("ChatGPT 拒绝了此次请求，请检查模型权限或关闭联网搜索后重试。");
@@ -56,7 +61,7 @@ function catalog(body) {
 		const webSearch = typeof row.supports_web_search === "boolean" ? row.supports_web_search
 			: ["text", "text_and_image"].includes(row.web_search_tool_type) ? true
 			: ["none", "disabled"].includes(row.web_search_tool_type) ? false : undefined;
-		models.push({ slug, display_name: typeof display_name === "string" && display_name.trim() ? display_name.trim() : slug, images, webSearch });
+		models.push({ slug, display_name: typeof display_name === "string" && display_name.trim() ? display_name.trim() : slug, images, webSearch, levels: effortLevels(row) });
 	}
 	if (!models.length) fail("当前 ChatGPT 账号没有可用的订阅模型。");
 	return models;
@@ -72,7 +77,7 @@ function selectModel(models, question) {
 		const known = needs.filter(key => row[key] === true).length;
 		// 同分时保留账号目录顺序，明确不支持的模型永不尝试。
 		if (known > score) {
-			best = row.slug;
+			best = row;
 			score = known;
 		}
 	}
@@ -174,7 +179,7 @@ function streamText(body, question) {
 		const type = event?.type;
 		if (completed || typeof type !== "string" || (!type.startsWith("response.") && type !== "error") || (name && name !== "message" && name !== type)) fail(INVALID);
 		if (type === "error" || type === "response.failed" || event.error || event.response?.error) {
-			upstreamError(event.response?.error?.code ?? event.error?.code ?? event.code, undefined, question);
+			upstreamError(event.response?.error ?? event.error ?? event, undefined, question);
 		}
 		if (type === "response.cancelled" || type === "response.incomplete") fail("ChatGPT 未完成回答，请缩短问题后重试。");
 		if (type.startsWith("response.refusal.") || event.part?.type === "refusal") fail("ChatGPT 拒绝了此次请求。");
@@ -299,16 +304,20 @@ export function createInference({ auth, request }) {
 				}
 				check();
 				if (response?.status === 401 && !attempt) throw EXPIRED;
-				if (response?.status !== 200) upstreamError(json(response?.body)?.error?.code, response?.status, body ? question : undefined);
+				if (response?.status !== 200) upstreamError(json(response?.body)?.error, response?.status, body ? question : undefined);
 				if (typeof response.body !== "string") fail("ChatGPT 返回内容异常。");
 				return response.body;
 			};
 			try {
 				const models = catalog(await send("/models"));
 				if (models.some(row => tokens.some(value => row.slug.includes(value) || row.display_name.includes(value)))) fail("ChatGPT 模型列表异常。");
-				if (!question) return models.map(({ slug, display_name }) => ({ slug, display_name }));
-				const model = selectModel(models, question);
+				if (!question) return models.map(({ slug, display_name, levels }) => ({ slug, display_name, ...(levels.length && { levels }) }));
+				const { slug: model, levels } = selectModel(models, question);
 				const body = { model, input: question.input, ...(question.system && { instructions: question.system }), store: false, stream: true };
+				// 每次按本轮实际选中的模型重新校验。自动选型或续期后可用档位可能变化。
+				if (levels.includes(question.effort) && (question.model !== "auto" || commonEfforts(models).includes(question.effort))) {
+					body.reasoning = { effort: question.effort };
+				}
 				if (question.webSearch) body.tools = [{ type: "web_search" }];
 				const reply = streamText(await send("/responses", body), question);
 				checkAnswer(reply, tokens);
@@ -322,11 +331,12 @@ export function createInference({ auth, request }) {
 
 	return {
 		listModels: ({ timeout = 15 } = {}) => execute(timeout),
-		async ask({ model = "auto", system = "", messages, timeout = 60, webSearch = false }) {
+		async ask({ model = "auto", effort = "auto", system = "", messages, timeout = 60, webSearch = false }) {
+			if (effort !== "auto" && !EFFORTS.includes(effort)) fail("思考强度无效，请重新选择。");
 			if (typeof system !== "string") fail("系统提示词格式异常。");
 			if (typeof webSearch !== "boolean") fail("联网搜索开关格式异常。");
 			const input = messageInput(messages);
-			return execute(timeout, { model, system, input, images: input.some(item => Array.isArray(item.content)), webSearch });
+			return execute(timeout, { model, effort, system, input, images: input.some(item => Array.isArray(item.content)), webSearch });
 		},
 	};
 }

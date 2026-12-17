@@ -3,7 +3,7 @@ import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
 import { customProviderId, parseProviderId, readCustom, resolveCustom } from "./custom.mjs";
 import { DEFAULT_VISION_PROMPT } from "./vision.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS, resolveProviderName, resolveServerTools } from "./providers.mjs";
-import { bridgeConfig, isSubscription, phoneModelKey, phonePlan } from "./siwc/runtime.mjs";
+import { bridgeConfig, isSubscription, phoneEffortKey, phoneModelKey, phonePlan } from "./siwc/runtime.mjs";
 import { buildChatThinkingBody, buildImageThinkingExtra, findThinkingEntry } from "./thinking.mjs";
 import { isGeminiURL, normalizeRelayURL } from "./urls.mjs";
 
@@ -182,14 +182,16 @@ function resolveBuiltin(name, text) {
 	const preset = PROVIDERS[name];
 	const model = name === "siwc" ? preset.model : text(`${preset.arg}Model`) || preset.model;
 	const failed = error => ({ ok: false, error, provider: name, label: preset.label, model });
-	if (name === "siwc") {
+	if (globalThis.__SIRI_LLM_SIWC__ !== false && name === "siwc") {
 		// 授权与续期仅由本机宿主处理。配置和请求记录都不接触令牌。
 		const status = phonePlan?.status();
 		const account = status?.accounts.find(item => item.id === status.activeId);
 		if (status?.unavailable) return failed("无法读取本机 ChatGPT 授权，请检查 Surge 存储。");
 		if (!account?.id || !account.signedIn) return failed("请在本机订阅面板登录并选择 ChatGPT 账号。");
 		if (!account.enabled) return failed("请重新登录 ChatGPT 并授权使用订阅额度。");
-		return { ok: true, provider: name, label: preset.label, format: preset.format, model: text(phoneModelKey(account.id)) || model, vision: preset.vision, site: preset.site, accountId: account.id, accountLabel: account.label };
+		const selected = text(phoneModelKey(account.id)) || model;
+		const effort = text(phoneEffortKey(account.id, selected)) || "auto";
+		return { ok: true, provider: name, label: preset.label, format: preset.format, model: selected, effort, vision: preset.vision, site: preset.site, accountId: account.id, accountLabel: account.label };
 	}
 	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");
 	const body = preset.body?.(model) ?? {};

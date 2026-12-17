@@ -383,3 +383,66 @@ test("订阅直连：续期后重新核对图片与搜索能力；旧令牌、�
 		assert.deepEqual(JSON.parse(api.calls[3].body), { ...JSON.parse(api.calls[1].body), model: "both" });
 	}
 });
+
+test("订阅思考强度：目录只返回可用档位，按强度排序，过滤未知值和私有描述", async () => {
+	const api = setup(models(
+		{ ...row("gpt-6.3-astra"), supported_reasoning_levels: [{ effort: "high", description: secret }, "auto", "low", "high", null, secret, { effort: [] }] },
+		{ ...row("other"), supported_reasoning_efforts: ["max", { reasoning_effort: "medium" }, "none", "minimal"] },
+		{ ...row("third"), supportedReasoningEfforts: [{ reasoningEffort: "xhigh" }, "medium"] },
+		{ ...row("gpt-6.2-sol"), supported_reasoning_levels: [], supported_reasoning_efforts: ["low"] },
+		{ ...row("gpt-6.1-sol"), supported_reasoning_levels: null },
+		{ ...row("gpt-6-luna"), supported_reasoning_levels: ["invalid", "off", "AUTO"] },
+		row("gpt-6.3-astra-custom"), row("gpt-6.2-astra"), row("gpt-5.4-pro"),
+	));
+	const rows = await api.listModels();
+	assert.deepEqual(rows.map(r => r.levels), [
+		["low", "high"], ["none", "minimal", "medium", "max"], ["medium", "xhigh"], undefined, undefined, undefined, undefined,
+		["low", "medium", "high", "xhigh", "max"], ["medium", "high", "xhigh"],
+	]);
+	assert.ok(!JSON.stringify(rows).includes(secret));
+});
+
+test("订阅思考强度：仅显式支持时发送 reasoning.effort，自动不带参数，不改变选型、识图和联网", async () => {
+	const listing = models({ ...textOnly, supported_reasoning_levels: ["max", "low", "none"] }, { ...capable, supported_reasoning_levels: ["low", "none", "high"] });
+	for (const [effort, expected] of [["auto", undefined], ["max", undefined], ["high", undefined], ["low", "low"], ["none", "none"]]) {
+		const api = setup(listing, answer);
+		await api.ask({ ...both, effort, reasoning: { effort: "max", summary: "detailed" }, reasoning_effort: "high" });
+		const body = JSON.parse(api.calls[1].body);
+		assert.equal(body.model, "both");
+		assert.deepEqual(body.reasoning, expected ? { effort: expected } : undefined);
+		assert.ok(!Object.hasOwn(body, "reasoning_effort"));
+		assert.deepEqual(body.tools, [{ type: "web_search" }]);
+		assert.deepEqual(body.input[0].content[0], imagePart(jpeg));
+	}
+	const explicit = setup(listing, answer);
+	await explicit.ask({ ...question, model: "plain", effort: "max" });
+	assert.deepEqual(JSON.parse(explicit.calls[1].body).reasoning, { effort: "max" });
+	const invalid = setup();
+	for (const effort of ["off", "HIGH", "medium ", [], null, 1, { effort: "low" }]) {
+		await assert.rejects(invalid.ask({ ...question, effort }), /思考强度/);
+	}
+	assert.equal(invalid.accesses.length, 0);
+	assert.equal(invalid.calls.length, 0);
+});
+
+test("订阅思考强度：续期后用新目录重新验证，失效档位不发送", async () => {
+	const model = "gpt-6.3-astra";
+	const api = setup(models(row(model)), { status: 401 }, models({ ...row(model), supported_reasoning_levels: ["low"] }), answer);
+	assert.equal((await api.ask({ ...question, model, effort: "max" })).text, "好的");
+	assert.deepEqual(JSON.parse(api.calls[1].body).reasoning, { effort: "max" });
+	assert.equal(JSON.parse(api.calls[3].body).reasoning, undefined);
+	assert.equal(api.calls.length, 4);
+});
+
+test("订阅思考强度：上游明确拒绝强度时提示恢复自动，不误报搜索错误，不回显原文或重发", async () => {
+	const error = { code: "unsupported_value", param: "reasoning.effort", message: secret };
+	for (const response of [
+		{ status: 400, body: JSON.stringify({ error }) },
+		sse({ type: "response.failed", response: { error } }),
+		sse({ type: "error", ...error }),
+	]) {
+		const api = setup(models(row("gpt-6.3-astra")), response);
+		await assert.rejects(api.ask({ ...web, effort: "high" }), err => /思考强度.*自动/.test(err.message) && !err.message.includes(secret) && !err.message.includes("搜索"));
+		assert.equal(api.calls.length, 2);
+	}
+});

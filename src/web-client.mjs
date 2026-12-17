@@ -1,3 +1,26 @@
+// ---------- 图标（线条风格，颜色跟随文字） ----------
+
+export const ICONS = {
+	home: [["path", { d: "M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" }], ["polyline", { points: "9 22 9 12 15 12 15 22" }]],
+	cpu: [["rect", { x: 4, y: 4, width: 16, height: 16, rx: 2 }], ["rect", { x: 9, y: 9, width: 6, height: 6 }], ["path", { d: "M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" }]],
+	text: [["path", { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" }], ["polyline", { points: "14 2 14 8 20 8" }], ["path", { d: "M16 13H8M16 17H8M10 9H8" }]],
+	toggle: [["rect", { x: 1, y: 5, width: 22, height: 14, rx: 7 }], ["circle", { cx: 16, cy: 12, r: 3 }]],
+	sliders: [["path", { d: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" }]],
+	message: [["path", { "fill-rule": "evenodd", fill: "currentColor", stroke: "none", d: "M12 3.8c4.97 0 9 3.36 9 7.5 0 4.14-4.03 7.5-9 7.5-1.26 0-2.46-.22-3.55-.61L3.4 20.2l1.68-4.73A6.83 6.83 0 0 1 3 11.3c0-4.14 4.03-7.5 9-7.5Zm-3.4 6.35a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3Zm3.4 0a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3Zm3.4 0a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3Z" }]],
+	pen: [["path", { fill: "currentColor", stroke: "none", d: "M16.6 3.6l3.8 3.8-1.5 1.5-3.8-3.8 1.5-1.5ZM14.1 6.1l3.8 3.8-8.1 8.1-5.2 1.2 1.2-5.2 8.3-7.9ZM11.5 18.7h8a.95.95 0 0 1 0 1.9h-8a.95.95 0 0 1 0-1.9Z" }]],
+	eye: [["path", { "fill-rule": "evenodd", fill: "currentColor", stroke: "none", d: "M2 12C5.5 5.5 18.5 5.5 22 12 18.5 18.5 5.5 18.5 2 12Zm10-3.9a3.9 3.9 0 1 0 0 7.8 3.9 3.9 0 0 0 0-7.8Zm0 1.8a2.1 2.1 0 1 1 0 4.2 2.1 2.1 0 0 1 0-4.2Z" }]],
+	user: [["circle", { cx: 12, cy: 7.8, r: 4, fill: "currentColor", stroke: "none" }], ["path", { fill: "currentColor", stroke: "none", d: "M12 13.4c4.4 0 7.8 1.8 7.8 5.2 0 .9-.7 1.6-1.6 1.6H5.8c-.9 0-1.6-.7-1.6-1.6 0-3.4 3.4-5.2 7.8-5.2Z" }]],
+	model_gemini: [["path", { fill: "currentColor", stroke: "none", d: "M12 .9C12 8.7 8.7 12 .9 12 8.7 12 12 15.3 12 23.1 12 15.3 15.3 12 23.1 12 15.3 12 12 8.7 12 .9Z" }]],
+	model_openai: [["path", { "stroke-width": 1.92, d: "M9.15 13.65L9.15 6.81A4.28 4.28 0 0 1 17.53 5.63M9.15 10.35L15.07 6.94A4.28 4.28 0 0 1 20.28 13.61M12 8.71L17.92 12.13A4.28 4.28 0 0 1 14.75 19.98M14.85 10.35L14.85 17.19A4.28 4.28 0 0 1 6.47 18.37M14.85 13.65L8.93 17.06A4.28 4.28 0 0 1 3.72 10.39M12 15.29L6.08 11.87A4.28 4.28 0 0 1 9.25 4.02" }]],
+	model_claude: [["circle", { cx: 12, cy: 12, r: 2.55, fill: "currentColor", stroke: "none" }], ["path", { "stroke-width": 2.05, d: "M12 10.3L12 1.3M12.82 10.51L16.22 4.39M13.44 11.1L20.9 6.44M13.7 11.91L20.49 11.56M13.53 12.75L21.53 16.65M12.93 13.43L16.79 19.38M12.06 13.7L12.37 22.69M11.2 13.5L7.96 19.59M10.57 12.93L3.19 17.72M10.3 12.06L3.31 12.3M10.5 11.2L2.82 7.12M11.12 10.54L7.57 4.63" }]],
+	model_grok: [["path", { "stroke-width": 2.22, d: "M5.36 16.65A8.1 8.1 0 0 1 16.41 5.21M18.64 7.35A8.1 8.1 0 0 1 7.59 18.79" }], ["path", { fill: "currentColor", stroke: "none", d: "M2.1 21.9L11.02 11.22 21.9 2.1 12.98 12.78Z" }]],
+	model_deepseek: [["path", { "fill-rule": "evenodd", fill: "currentColor", stroke: "none", d: "M8.47 9.83C10.63 5.27 15.99 3.68 20.32 5.73C23.29 7.21 23.74 10.75 21.92 13.71C19.64 17.36 14.62 18.73 10.29 17.13C7.1 15.88 4.93 13.25 4.13 10.06C2.77 10.97 1.4 11.2 0.6 10.52C1.28 8.69 2.65 7.55 4.13 7.33C3.22 5.73 2.99 4.13 3.56 2.88C5.27 3.56 6.3 5.16 6.41 7.1C6.53 8.69 7.33 9.95 8.47 9.83ZM14.39 16.45C13.48 19.41 11.43 21.01 9.49 21.12C10.4 19.18 11.2 17.59 11.66 15.99ZM9.93 13.68L10.82 14.36L11.78 14.93L12.79 15.36L13.85 15.66L14.93 15.82L16.03 15.83L17.12 15.69L18.19 15.41L19.23 14.98L20.22 14.43L21.16 13.75L22.04 12.95L21.79 12.64L20.81 13.22L19.83 13.68L18.85 14.03L17.88 14.29L16.91 14.46L15.95 14.55L15 14.56L14.05 14.49L13.09 14.34L12.12 14.09L11.16 13.74L10.2 13.29ZM18.73 8.01a1.14 1.14 0 1 0 0 2.28 1.14 1.14 0 0 0 0 -2.28Z" }]],
+	model_generic: [["polyline", { points: "4.2 6.8 10.6 12 4.2 17.2", "stroke-width": 2.6 }], ["line", { x1: 12.6, y1: 17.2, x2: 20, y2: 17.2, "stroke-width": 2.6 }]],
+	alert: [["path", { d: "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" }], ["path", { d: "M12 9v4M12 17h.01" }]],
+	chevron: [["polyline", { points: "9 18 15 12 9 6" }]],
+	bolt: [["polygon", { points: "13 2 3 14 12 14 11 22 21 10 12 10 13 2" }]],
+};
+
 /**
  * 设置面板的网页端程序。它在手机的浏览器里运行，不在 Surge 里运行。
  *
@@ -11,7 +34,7 @@
  * 数据流：打开页面 → api("state") 取回当前设置 → 用户的修改先存进 draft（草稿）→
  * 「测试」「选择模型」把草稿一起交给 Surge 试用 → 点「保存」才真正写入。
  *
- * @param {{token:string,app?:string}} boot 页面启动时由服务端传入的信息（访问令牌；运行在哪个代理工具里，没传就当 Surge）
+ * @param {{token:string,app?:string,icons:object}} boot 页面启动时由服务端传入的信息（访问令牌；运行在哪个代理工具里，没传就当 Surge）
  */
 export function client(boot) {
 	"use strict";
@@ -60,31 +83,8 @@ export function client(boot) {
 		return node;
 	};
 
-	// ---------- 图标（线条风格，颜色跟随文字） ----------
-
-	const ICONS = {
-		home: [["path", { d: "M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" }], ["polyline", { points: "9 22 9 12 15 12 15 22" }]],
-		cpu: [["rect", { x: 4, y: 4, width: 16, height: 16, rx: 2 }], ["rect", { x: 9, y: 9, width: 6, height: 6 }], ["path", { d: "M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" }]],
-		text: [["path", { d: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" }], ["polyline", { points: "14 2 14 8 20 8" }], ["path", { d: "M16 13H8M16 17H8M10 9H8" }]],
-		toggle: [["rect", { x: 1, y: 5, width: 22, height: 14, rx: 7 }], ["circle", { cx: 16, cy: 12, r: 3 }]],
-		sliders: [["path", { d: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" }]],
-		message: [["path", { "fill-rule": "evenodd", fill: "currentColor", stroke: "none", d: "M12 3.8c4.97 0 9 3.36 9 7.5 0 4.14-4.03 7.5-9 7.5-1.26 0-2.46-.22-3.55-.61L3.4 20.2l1.68-4.73A6.83 6.83 0 0 1 3 11.3c0-4.14 4.03-7.5 9-7.5Zm-3.4 6.35a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3Zm3.4 0a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3Zm3.4 0a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3Z" }]],
-		pen: [["path", { fill: "currentColor", stroke: "none", d: "M16.6 3.6l3.8 3.8-1.5 1.5-3.8-3.8 1.5-1.5ZM14.1 6.1l3.8 3.8-8.1 8.1-5.2 1.2 1.2-5.2 8.3-7.9ZM11.5 18.7h8a.95.95 0 0 1 0 1.9h-8a.95.95 0 0 1 0-1.9Z" }]],
-		eye: [["path", { "fill-rule": "evenodd", fill: "currentColor", stroke: "none", d: "M2 12C5.5 5.5 18.5 5.5 22 12 18.5 18.5 5.5 18.5 2 12Zm10-3.9a3.9 3.9 0 1 0 0 7.8 3.9 3.9 0 0 0 0-7.8Zm0 1.8a2.1 2.1 0 1 1 0 4.2 2.1 2.1 0 0 1 0-4.2Z" }]],
-		user: [["circle", { cx: 12, cy: 7.8, r: 4, fill: "currentColor", stroke: "none" }], ["path", { fill: "currentColor", stroke: "none", d: "M12 13.4c4.4 0 7.8 1.8 7.8 5.2 0 .9-.7 1.6-1.6 1.6H5.8c-.9 0-1.6-.7-1.6-1.6 0-3.4 3.4-5.2 7.8-5.2Z" }]],
-		model_gemini: [["path", { fill: "currentColor", stroke: "none", d: "M12 .9C12 8.7 8.7 12 .9 12 8.7 12 12 15.3 12 23.1 12 15.3 15.3 12 23.1 12 15.3 12 12 8.7 12 .9Z" }]],
-		model_openai: [["path", { "stroke-width": 1.92, d: "M9.15 13.65L9.15 6.81A4.28 4.28 0 0 1 17.53 5.63M9.15 10.35L15.07 6.94A4.28 4.28 0 0 1 20.28 13.61M12 8.71L17.92 12.13A4.28 4.28 0 0 1 14.75 19.98M14.85 10.35L14.85 17.19A4.28 4.28 0 0 1 6.47 18.37M14.85 13.65L8.93 17.06A4.28 4.28 0 0 1 3.72 10.39M12 15.29L6.08 11.87A4.28 4.28 0 0 1 9.25 4.02" }]],
-		model_claude: [["circle", { cx: 12, cy: 12, r: 2.55, fill: "currentColor", stroke: "none" }], ["path", { "stroke-width": 2.05, d: "M12 10.3L12 1.3M12.82 10.51L16.22 4.39M13.44 11.1L20.9 6.44M13.7 11.91L20.49 11.56M13.53 12.75L21.53 16.65M12.93 13.43L16.79 19.38M12.06 13.7L12.37 22.69M11.2 13.5L7.96 19.59M10.57 12.93L3.19 17.72M10.3 12.06L3.31 12.3M10.5 11.2L2.82 7.12M11.12 10.54L7.57 4.63" }]],
-		model_grok: [["path", { "stroke-width": 2.22, d: "M5.36 16.65A8.1 8.1 0 0 1 16.41 5.21M18.64 7.35A8.1 8.1 0 0 1 7.59 18.79" }], ["path", { fill: "currentColor", stroke: "none", d: "M2.1 21.9L11.02 11.22 21.9 2.1 12.98 12.78Z" }]],
-		model_deepseek: [["path", { "fill-rule": "evenodd", fill: "currentColor", stroke: "none", d: "M8.47 9.83C10.63 5.27 15.99 3.68 20.32 5.73C23.29 7.21 23.74 10.75 21.92 13.71C19.64 17.36 14.62 18.73 10.29 17.13C7.1 15.88 4.93 13.25 4.13 10.06C2.77 10.97 1.4 11.2 0.6 10.52C1.28 8.69 2.65 7.55 4.13 7.33C3.22 5.73 2.99 4.13 3.56 2.88C5.27 3.56 6.3 5.16 6.41 7.1C6.53 8.69 7.33 9.95 8.47 9.83ZM14.39 16.45C13.48 19.41 11.43 21.01 9.49 21.12C10.4 19.18 11.2 17.59 11.66 15.99ZM9.93 13.68L10.82 14.36L11.78 14.93L12.79 15.36L13.85 15.66L14.93 15.82L16.03 15.83L17.12 15.69L18.19 15.41L19.23 14.98L20.22 14.43L21.16 13.75L22.04 12.95L21.79 12.64L20.81 13.22L19.83 13.68L18.85 14.03L17.88 14.29L16.91 14.46L15.95 14.55L15 14.56L14.05 14.49L13.09 14.34L12.12 14.09L11.16 13.74L10.2 13.29ZM18.73 8.01a1.14 1.14 0 1 0 0 2.28 1.14 1.14 0 0 0 0 -2.28Z" }]],
-		model_generic: [["polyline", { points: "4.2 6.8 10.6 12 4.2 17.2", "stroke-width": 2.6 }], ["line", { x1: 12.6, y1: 17.2, x2: 20, y2: 17.2, "stroke-width": 2.6 }]],
-		alert: [["path", { d: "M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" }], ["path", { d: "M12 9v4M12 17h.01" }]],
-		chevron: [["polyline", { points: "9 18 15 12 9 6" }]],
-		bolt: [["polygon", { points: "13 2 3 14 12 14 11 22 21 10 12 10 13 2" }]],
-	};
-
 	const icon = (name, size) =>
-		svg("svg", { viewBox: "0 0 24 24", width: size || 20, height: size || 20, fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "ic" }, ...ICONS[name].map(([tag, attrs]) => svg(tag, attrs)));
+		svg("svg", { viewBox: "0 0 24 24", width: size || 20, height: size || 20, fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "ic" }, ...boot.icons[name].map(([tag, attrs]) => svg(tag, attrs)));
 
 	const meter = (percent, tone) =>
 		svg("svg", { width: "100%", height: 4, class: "meter", role: "img", "aria-label": "成功率 " + percent + "%" }, svg("rect", { class: "track", width: "100%", height: 4, rx: 2 }), svg("rect", { class: "fill " + tone, width: percent + "%", height: 4, rx: 2 }));
@@ -113,7 +113,7 @@ export function client(boot) {
 
 	// ---------- 数据 ----------
 
-	const saved = name => view.values[name] ?? "";
+	const saved = name => view.values[name] ?? (globalThis.__SIRI_LLM_SIWC__ !== false && name.startsWith("SiwcEffort:") ? "auto" : "");
 	const val = name => (Object.hasOwn(draft, name) ? draft[name] : saved(name));
 	const isSecret = name => Object.hasOwn(view.secrets, name);
 	// 自定义服务商：编号清单和每一项设置都在 values 里（名字的规则见 src/custom.mjs），草稿里改了的也算
@@ -136,7 +136,8 @@ export function client(boot) {
 	const phoneAccount = (plan = view.phonePlan) => plan?.accounts.find(a => a.id === plan.activeId);
 	const accountChanged = result => view?.phonePlan?.activeId !== result.phonePlan?.activeId || (view && phoneAccount()?.enabled && !phoneAccount(result.phonePlan)?.enabled);
 	const phoneModel = () => val("SiwcModel") || "auto";
-	const phoneContext = () => (phone() || Object.hasOwn(draft, "SiwcModel")) && view.phonePlan?.activeId ? { accountId: view.phonePlan.activeId } : {};
+	const phoneField = name => name.startsWith("Siwc");
+	const phoneContext = () => (phone() || Object.keys(draft).some(phoneField)) && view.phonePlan?.activeId ? { accountId: view.phonePlan.activeId } : {};
 	const phoneRows = () => {
 		const account = phoneAccount();
 		const state = view.phonePlan?.unavailable ? "存储不可用" : account?.enabled ? "已授权" : account?.signedIn ? "未授权订阅" : view.phonePlan?.pending ? "等待登录" : "未登录";
@@ -280,8 +281,9 @@ export function client(boot) {
 				)
 			: null;
 
-	const selectRow = ({ title, name, options, fallback, after, intercept }) => {
-		const original = val(name) || fallback || "";
+	const selectRow = ({ title, name, options, fallback, after, intercept, strict }) => {
+		let original = val(name) || fallback || "";
+		if (strict && !options.some(o => o.value === original)) original = fallback;
 		const choices = options.some(option => option.value === original) ? options : [...options, { value: original, label: original }];
 		const select = h(
 			"select",
@@ -578,6 +580,25 @@ export function client(boot) {
 		return group("对话模型", rows, info.note + (open ? "\n「长度字段」只在设置了回答长度上限时才会用到。" : ""), MODEL_HINT);
 	};
 
+	// 仅打开已授权的订阅模型卡片时加载。账号切换或刷新后忽略旧响应。
+	const phoneThinking = globalThis.__SIRI_LLM_SIWC__ !== false && (model => {
+		const name = "SiwcEffort:" + model;
+		if (!ui.catalog) {
+			const pending = api("models", { values: { Provider: "siwc" }, ...phoneContext() });
+			ui.catalog = { pending };
+			pending.then(result => {
+				if (ui.catalog?.pending !== pending || !view) return;
+				ui.catalog = result.ok && result.accountId === view.phonePlan.activeId ? result : {};
+				if (phone()) renderOne("model");
+			});
+		}
+		if (!ui.catalog.ok) return staticRow("思考强度", ui.catalog.pending ? "读取中…" : "请刷新状态");
+		const levels = ui.catalog.efforts?.[model];
+		const options = [{ value: "auto", label: "自动" }];
+		if (Array.isArray(levels)) for (const value of levels) options.push({ value, label: THINKING_LABEL[value] });
+		return selectRow({ title: "思考强度", name, options, fallback: "auto", strict: true, after: () => renderOne("model") });
+	});
+
 	const modelCard = () => {
 		const item = provider();
 		if (item.custom) return customCard(item);
@@ -587,11 +608,12 @@ export function client(boot) {
 			const model = phoneModel();
 			rows.push(...phoneRows());
 			rows.push(row(label("模型"), h("span", { class: "value" }, model === "auto" ? "自动" : model), testDisabled() ? null : linkButton("选择", () => pickModel("chat"))));
+			if (!testDisabled()) rows.push(phoneThinking(model));
 			rows.push(actionRow(
 				h("a", { class: "link", href: "http://127.0.0.1:6152/siri-llm/", target: "_blank", rel: "noopener noreferrer" }, "登录或管理 ChatGPT"),
-				linkButton("刷新状态", reloadStatus),
+				linkButton("刷新状态", () => { ui.catalog = null; reloadStatus(); }),
 			));
-			return group("对话模型", rows, "登录后点「刷新状态」。可保留「自动」，或选择当前账号的模型并点「保存」。订阅授权按需自动续期。支持文字、识图和带图追问，图片会发给 ChatGPT。");
+			return group("对话模型", rows, "登录后点「刷新状态」。选好模型和思考强度后点「保存」。自动选模时仅显示共同档位。订阅授权按需自动续期。支持文字、识图和带图追问，图片会发给 ChatGPT。");
 		}
 		if (globalThis.__SIRI_LLM_SIWC__ !== true && item.id === "codex") {
 			rows.push(textRow({ title: "Mac 地址", name: "CodexURL", placeholder: "http://127.0.0.1:8765/v1" }));
@@ -1084,7 +1106,7 @@ export function client(boot) {
 			syncBar();
 			return toast(result.error, "bad");
 		}
-		if (accountChanged(result)) ui.bridge = null;
+		if (accountChanged(result)) ui.catalog = ui.bridge = null;
 		const renamed = result.status?.accountDelivery === "pending" && (Object.hasOwn(draft, "AccountText") || Object.hasOwn(draft, "EnableAccount"));
 		view = result;
 		draft = {};
@@ -1117,14 +1139,18 @@ export function client(boot) {
 		if (result.ok && view) {
 			// 换号或撤销授权时清掉旧账号的模型选择和测试结果。
 			if (accountChanged(result)) {
-				delete draft.SiwcModel;
-				ui.bridge = null;
+				for (const name of Object.keys(draft).filter(phoneField)) delete draft[name];
+				ui.catalog = ui.bridge = null;
 				if (ui.sheet?.phone) closeSheet();
 				ui.testResult = null;
 				syncBar();
 			}
 			view.phonePlan = result.phonePlan;
-			if (view.phonePlan) view.values.SiwcModel = result.values.SiwcModel || "auto";
+			if (globalThis.__SIRI_LLM_SIWC__ !== false && view.phonePlan) {
+				for (const name of Object.keys(view.values).filter(phoneField)) delete view.values[name];
+				for (const name of Object.keys(result.values).filter(phoneField)) view.values[name] = result.values[name];
+				view.saved = result.saved;
+			}
 			applyRuntime(result);
 			if (phone()) {
 				renderOne("model");
@@ -1289,7 +1315,7 @@ export function client(boot) {
 			items.replaceChildren(...rows);
 		}
 
-		const result = await api("models", { values: draft, target, ...phoneContext() });
+		const result = await ((sheet.phone && ui.catalog?.pending) || api("models", { values: draft, target, ...phoneContext() }));
 		if (ui.sheet !== sheet) return;
 		if (!result.ok) {
 			body.replaceChildren(h("p", { class: "sheet-note bad" }, result.error));
@@ -1298,6 +1324,10 @@ export function client(boot) {
 		if (sheet.phone && result.accountId !== view.phonePlan.activeId) {
 			body.replaceChildren(h("p", { class: "sheet-note bad" }, "ChatGPT 账号已切换，请刷新状态后重新选择。"));
 			return;
+		}
+		if (globalThis.__SIRI_LLM_SIWC__ !== false && sheet.phone) {
+			ui.catalog = result;
+			renderOne("model");
 		}
 		sheet.labels = result.labels || {};
 		sheet.models = result.models;

@@ -43,7 +43,10 @@ function setup(respondToModel, bridge) {
 		if (path === issuer + "/.well-known/jwks.json") return { keys: [{ kid: "fixture", ...publicKey.export({ format: "jwk" }) }] };
 		if (path === issuer + "/.well-known/openid-configuration") return { issuer, revocation_endpoint: issuer + "/oauth/revoke" };
 		if (path === issuer + "/oauth/revoke") return "";
-		if (path === api + "/models") return { models: [{ visibility: "list", display_name: "Test", slug: "test-model" }, { visibility: "list", display_name: "Second", slug: "second-model" }] };
+		if (path === api + "/models") return { models: [
+			{ visibility: "list", display_name: "Test", slug: "test-model", supported_reasoning_levels: ["low", "medium"] },
+			{ visibility: "list", display_name: "Second", slug: "second-model", supported_reasoning_levels: [{ effort: "medium" }, { effort: "high" }] },
+		] };
 		if (path === api + "/responses") return respondToModel?.(JSON.parse(opts.body)) ?? 'data: {"type":"response.output_text.delta","delta":"OK"}\n\ndata: {"type":"response.completed","response":{"status":"completed"}}\n\n';
 		throw new Error("未预期的外部请求");
 	}
@@ -207,6 +210,8 @@ test("打包后的面板完成选模、保存、账号名返回及重新读取�
 	await panel.settle();
 	assert.deepEqual(panel.sheetItems(), ["自动", "Test · test-model", "Second · second-model"]);
 	panel.button("Second · second-model").click();
+	assert.deepEqual(panel.select("对话模型", "思考强度").children.map(o => o.value), ["auto", "medium", "high"]);
+	panel.choose(panel.select("对话模型", "思考强度"), "high");
 	panel.type(panel.input("通用", "账号名"), "我的助手 · {model}");
 	panel.button("保存").click();
 	await panel.settle();
@@ -218,6 +223,9 @@ test("打包后的面板完成选模、保存、账号名返回及重新读取�
 	await panel.settle();
 	assert.equal(panel.heroValue("账号接口"), "已返回当前名称");
 	assert.equal(f.sent().length, 0, "选模和取名不触发推理");
+	assert.equal(panel.value("对话模型", "思考强度"), "高 (high)");
+	await f.ask(siriBody([text("测试")]));
+	assert.deepEqual(f.sent()[0].reasoning, { effort: "high" });
 });
 
 test("原面板保存本机订阅和固定账号名，设置页保留原账号 ID，关闭接管后放行", async () => {
@@ -376,8 +384,8 @@ test("本机订阅目录、手选、模板、视觉联网、纯文字和恢复�
 	const f = setup();
 	const accountId = await f.login();
 	const catalog = await f.panelApi("models", { values: { Provider: "siwc" }, target: "chat", accountId });
-	assert.deepEqual(catalog, { ok: true, accountId, models: ["auto", "test-model", "second-model"], labels: { "test-model": "Test", "second-model": "Second" }, hidden: [] });
-	const view = await f.save({ Provider: "siwc", SiwcModel: "second-model", WebSearch: "1", AccountText: "助手 · {model}" }, accountId);
+	assert.deepEqual(catalog, { ok: true, accountId, models: ["auto", "test-model", "second-model"], labels: { "test-model": "Test", "second-model": "Second" }, hidden: [], efforts: { auto: ["medium"], "test-model": ["low", "medium"], "second-model": ["medium", "high"] } });
+	const view = await f.save({ Provider: "siwc", SiwcModel: "second-model", "SiwcEffort:second-model": "high", WebSearch: "1", AccountText: "助手 · {model}" }, accountId);
 	assert.equal(view.config.model, "second-model");
 	assert.equal(view.status.accountName, "助手 · second-model");
 	await f.page();
@@ -394,6 +402,7 @@ test("本机订阅目录、手选、模板、视觉联网、纯文字和恢复�
 	assert.equal(reset.status.accountDelivery, "pending");
 	await f.ask(siriBody([text("你好")]));
 	assert.deepEqual(f.sent().map(r => r.model), ["second-model", "second-model", "second-model", "test-model"]);
+	assert.deepEqual(f.sent().map(r => r.reasoning), [{ effort: "high" }, { effort: "high" }, { effort: "high" }, undefined]);
 });
 
 test("本机订阅退出时只清除本账号的照片和前文，保留其他账号和 API 会话", async () => {

@@ -224,3 +224,114 @@ test("本机订阅按需联网和识图，账号名预览随模板、固定名�
 	assert.doesNotMatch(panel.dump(), /Mac 桥接|Mac 地址|配对密钥/);
 	assert.equal(surge.calls.length, 0);
 });
+
+test("思考强度按账号和模型保留草稿和保存值，自动选模只列共同档位，换号不会串用", async () => {
+	const accounts = ["a", "b"].map(id => ({ id, label: id, enabled: true, signedIn: true }));
+	let activeId = "a";
+	const calls = [];
+	registerPhonePlan({
+		status: () => ({ activeId, accounts }),
+		listModels: async () => [
+			{ slug: "one", display_name: "one", levels: activeId === "a" ? ["low", "high"] : ["none", "high"] },
+			{ slug: "two", display_name: "two", levels: ["high", "xhigh"] },
+		],
+		ask: async input => {
+			calls.push([input.model, input.effort]);
+			return { text: "OK", model: input.model, toolCalls: [] };
+		},
+	});
+	const panel = await openPanel({ args: { Provider: "siwc", ThinkingLevel: "medium" } });
+	const select = () => panel.select("对话模型", "思考强度");
+	const levels = () => select().children.map(o => o.value);
+	const choose = level => panel.choose(select(), level);
+	const click = async label => { panel.button(label).click(); await panel.settle(); };
+	const pick = async label => {
+		panel.cardButton("对话模型", "选择").click();
+		await panel.settle();
+		panel.button(label).click();
+	};
+	const refresh = async id => {
+		activeId = id;
+		panel.cardButton("对话模型", "刷新状态").click();
+		await panel.settle();
+	};
+	assert.equal(panel.calls.filter(c => c.action === "models").length, 0, "概览不拉模型");
+	panel.go("模型");
+	await panel.settle();
+	assert.deepEqual(levels(), ["auto", "high"]);
+	choose("high");
+	choose("auto");
+	assert.equal(panel.barShown(), false, "改回自动即取消草稿");
+	choose("high");
+	await pick("one");
+	assert.deepEqual(levels(), ["auto", "low", "high"]);
+	assert.equal(select().value, "auto");
+	choose("low");
+	await pick("two");
+	assert.deepEqual(levels(), ["auto", "high", "xhigh"]);
+	choose("xhigh");
+	await pick("one");
+	assert.equal(select().value, "low");
+	await click("发送测试");
+	assert.deepEqual(calls, [["one", "low"]]);
+	assert.deepEqual(readSettings(), {});
+	await click("保存");
+	assert.deepEqual(readSettings(), { "SiwcModel@a": "one", "SiwcEffort@a@one": "low", "SiwcEffort@a@two": "xhigh", "SiwcEffort@a@auto": "high" });
+	assert.equal(buildView().values.ThinkingLevel, "medium");
+	choose("high");
+	await refresh("b");
+	assert.equal(panel.barShown(), false, "换号清除上个账号的未保存强度");
+	assert.equal(select().value, "auto");
+	assert.ok(!JSON.stringify(buildView()).includes("SiwcEffort@"));
+	assert.ok(!buildView().saved.some(name => name.startsWith("SiwcEffort:")));
+	await pick("one");
+	assert.deepEqual(levels(), ["auto", "none", "high"]);
+	choose("none");
+	await click("保存");
+	await refresh("a");
+	assert.equal(select().value, "low");
+	await pick("two");
+	assert.equal(select().value, "xhigh");
+	choose("auto");
+	await click("保存");
+	assert.ok(!Object.hasOwn(readSettings(), "SiwcEffort@a@two"));
+	await pick("自动");
+	assert.equal(select().value, "high");
+	await refresh("b");
+	assert.equal(select().value, "none");
+	assert.equal(readSettings()["SiwcEffort@a@one"], "low");
+});
+
+test("拒绝越权、伪造、过期档位和目录切号，恢复自动无需联网且只清当前型号", async () => {
+	surge.reset();
+	let activeId = "a", offline = false, switchAccount = false;
+	const accounts = ["a", "b"].map(id => ({ id, signedIn: true, enabled: true }));
+	registerPhonePlan({
+		status: () => ({ activeId, accounts }),
+		listModels: async () => {
+			if (offline) throw new Error("offline");
+			if (switchAccount) activeId = "b";
+			return [{ slug: "one", levels: ["low"] }, { slug: "two" }];
+		},
+	});
+	const save = (set, accountId = "a", remove = []) => handleApi("save", JSON.stringify({ set, accountId, remove }));
+	const first = { "SiwcEffort:one": "low" };
+	await assert.rejects(save(first, "b"), /账号/);
+	await assert.rejects(handleApi("save", JSON.stringify({ set: first })), /账号/);
+	await assert.rejects(save({ "SiwcEffort@b@one": "low" }), /不认识/);
+	await assert.rejects(save({ "SiwcEffort:one": "invalid" }), /强度/);
+	await assert.rejects(save({ "SiwcEffort:auto": "low" }), /不支持/);
+	await assert.rejects(save({ "SiwcEffort:one": "high", WebSearch: "1" }), /不支持/);
+	await assert.rejects(save({ "SiwcEffort:constructor": "low" }), /不支持/);
+	await assert.rejects(save({}, "a", [null]), /设置项/);
+	switchAccount = true;
+	await assert.rejects(save(first), /账号/);
+	assert.deepEqual(readSettings(), {});
+	activeId = "a";
+	switchAccount = false;
+	await save(first);
+	offline = true;
+	await assert.rejects(save(first), /无法获取/);
+	await save({ "SiwcEffort:one": "auto" });
+	assert.deepEqual(readSettings(), {});
+});

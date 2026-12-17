@@ -1,7 +1,8 @@
 import { CODEX_DEFAULTS, CODEX_KEY_ERROR, CODEX_URL_ERROR, normalizeCodexURL, validPairingKey } from "./codex.mjs";
 import { IMAGE_PROVIDERS, TIMEOUT, normalizeRelayURL } from "./config.mjs";
 import { FORMATS, MAX_CUSTOM, TOKEN_FIELDS, VISION_MODES, isCustomId, parseBody, parseCustomName, parseHeaders, parseProviderId } from "./custom.mjs";
-import { normalizeImageOrigin, validImageKey } from "./siwc/runtime.mjs";
+import { EFFORTS } from "./siwc/effort.mjs";
+import { effortField, normalizeImageOrigin, validImageKey } from "./siwc/runtime.mjs";
 import { FEATURES } from "./features.mjs";
 import { PROVIDERS, resolveProviderName } from "./providers.mjs";
 
@@ -222,8 +223,12 @@ const CUSTOM_RULES = {
  * @returns {((raw: string) => {value:string}|{error:string})|undefined} 规则；不认识的设置项返回 undefined
  */
 function ruleOf(name) {
+	if (typeof name !== "string") return undefined;
 	if (PROVIDERS.siwc && Object.hasOwn(CODEX_DEFAULTS, name)) return undefined;
 	if (globalThis.__SIRI_LLM_SIWC__ !== false && PROVIDERS.siwc) {
+		if (name.startsWith(effortField) && /^[\w.-][\w.:-]{0,127}$/.test(name.slice(effortField.length))) {
+			return raw => raw === "auto" || EFFORTS.includes(raw) ? ok(raw) : fail("请选择有效的思考强度。");
+		}
 		if (name === "ImageBridgeEnabled") return toggle;
 		if (name === "ImageBridgeURL") return raw => !raw.trim() || normalizeImageOrigin(raw) ? ok(normalizeImageOrigin(raw)) : fail("绘图桥接只填 HTTPS 域名及可选端口，不能带路径。");
 		if (name === "ImageBridgeKey") return raw => !raw.trim() || validImageKey(raw.trim()) ? ok(raw.trim()) : fail("请填写 43 位绘图配对密钥。");

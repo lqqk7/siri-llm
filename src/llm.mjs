@@ -523,7 +523,7 @@ export async function callModel(cfg, messages, { maxTokens, timeout = cfg.timeou
 		const webSearch = Boolean(serverTools?.length);
 		if (tools?.length || (webSearch && (!cfg.serverTools?.length || serverTools.length !== 1 || serverTools[0]?.type !== "web_search"))) throw new UpstreamError("本机订阅只允许已开启的联网搜索工具。");
 		if (messages.some(m => m.parts.some(p => p.type !== "text" && (m.role !== "user" || p.type !== "image" || !p.data || !p.mime)))) throw new UpstreamError("附件无效，请使用 JPEG、PNG 或静态 WebP 图片。");
-		return phonePlan.ask({ model: cfg.model, system: `${system}\n\n${clock}`, messages, timeout, webSearch });
+		return phonePlan.ask({ model: cfg.model, effort: cfg.effort, system: `${system}\n\n${clock}`, messages, timeout, webSearch });
 	}
 	const request = buildRequest(cfg, `${system}\n\n${clock}`, messages, { ...(maxTokens !== undefined && { maxTokens }), tools, serverTools });
 	let response;

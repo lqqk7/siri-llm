@@ -14,6 +14,10 @@ export const isSubscription = name => name === "siwc" || name === "codex";
 // 只用设备上随机生成的账号编号隔离面板选择，不保存邮箱、访问令牌或服务端账号标识。
 export const phoneModelKey = (id = "") => "SiwcModel@" + id;
 
+// 面板只交换当前账号的型号与档位。落盘时另加本机账号编号，避免与 API 版 ThinkingLevel 共用。
+export const effortField = "SiwcEffort:";
+export const phoneEffortKey = (id = "", model = "") => "SiwcEffort@" + (id ? id + "@" + model : "");
+
 // 桥接地址固定为 HTTPS 源站。路径由脚本指定，避免把配对凭据带到重定向或任意接口。
 export function normalizeImageOrigin(raw = "") {
 	const origin = raw.trim().toLowerCase();

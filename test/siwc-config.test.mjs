@@ -107,7 +107,8 @@ test("本机订阅完成文字问答、追问与撰写，前文按账号隔离�
 	assert.equal(state.calls[0].webSearch, true);
 	assert.equal(state.calls.at(-1).webSearch, false);
 	for (const input of state.calls) {
-		assert.deepEqual(Object.keys(input).sort(), ["messages", "model", "system", "timeout", "webSearch"]);
+		assert.deepEqual(Object.keys(input).sort(), ["effort", "messages", "model", "system", "timeout", "webSearch"]);
+		assert.equal(input.effort, "auto");
 		assert.match(input.system, /未提供设备日期、时间和时区/);
 		assert.doesNotMatch(JSON.stringify(input), /当前时间：|UTC[+-]|Asia\/Shanghai|America\/Los_Angeles|old-key|old-policy|ignored-key/);
 	}
