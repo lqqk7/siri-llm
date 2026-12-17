@@ -1,0 +1,7 @@
+#!name = Siri 大模型 · 回调检查
+#!desc = 仅用于 Safari 本机 HTTP 回调测试。无 HTTPS 解密、无账号登录、无外部服务。测试后移除。
+#!version = 0.1.0
+#!category = 测试
+
+[Script]
+SiriLLM.probe = type=http-request, pattern=^http:\/\/(?:(?:siri-llm\.invalid|example\.com)\/siri-llm-check|127\.0\.0\.1:(?:1455|6152)\/auth\/callback\?probe=siri-llm)$, timeout=5, engine=webview, script-path=https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/probe/callback.js
