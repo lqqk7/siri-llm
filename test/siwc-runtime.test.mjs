@@ -257,6 +257,29 @@ test("本机订阅接收视觉智能的纯照片和专用提示词，返回相�
 	assert.deepEqual(followUp.input, [req.input[0], { role: "assistant", content: "OK" }, { role: "user", content: "颜色深吗" }]);
 });
 
+test("本机订阅：视觉智能和带图对话收到空的终态输出时仍返回正文，只给纯图添加问题", async () => {
+	const f = setup(() => [
+		{ type: "response.output_item.added", output_index: 0, item: { type: "message", phase: "commentary", id: "c" } },
+		{ type: "response.output_text.delta", output_index: 0, item_id: "c", delta: "我来看看" },
+		{ type: "response.output_text.delta", output_index: 1, item_id: "a", delta: "红" },
+		{ type: "response.output_text.done", output_index: 1, item_id: "a", text: "红色" },
+		{ type: "response.completed", response: { status: "completed", output: [] } },
+	].map(event => "data: " + JSON.stringify(event) + "\n\n").join(""));
+	await f.login();
+	await f.save({ Provider: "siwc", VisionPrompt: "仅描述照片颜色", WebSearch: "0" });
+	const camera = await f.ask(visionBody([photo]), AGENTS.vision);
+	const chat = await f.ask(siriBody([photo, text("什么颜色")]));
+	assert.equal(camera.json.content, "红色");
+	assert.equal(camera.json.summary, "红色");
+	assert.equal(chat.json.content, "红色");
+	assert.equal(f.sent().length, 2);
+	const [one, two] = f.sent();
+	assert.match(one.instructions, /仅描述照片颜色/);
+	assert.deepEqual(one.input[0].content.filter(p => p.type === "input_text").map(p => p.text), ["请识别图片，按要求用文字回答。"]);
+	assert.deepEqual(two.input[0].content.filter(p => p.type === "input_text").map(p => p.text), ["什么颜色"]);
+	assert.doesNotMatch(JSON.stringify([f.logs, f.visible]), /我来看看|iVBORw0KGgo|secret-original|secret-new/);
+});
+
 test("本机订阅开启联网时发送 web_search 并把搜索来源转为 Siri 引用卡，关闭后不发送工具", async () => {
 	const web = { id: "ws_1", type: "web_search_call", status: "completed", action: { type: "search", query: "官方说明" } };
 	const source = { title: "官方说明", url: "https://example.org/guide" };

@@ -82,8 +82,36 @@ function selectModel(models, question) {
 
 // Surge 在请求结束后一次交付 SSE。只接受完成回合，不能把失败或断流前的分片当成答案。
 function streamText(body, question) {
-	let completed = false, text = "", finalText = "";
-	const annotations = [], seen = new Set(), pending = new Set();
+	let completed = false, finalText = "", reasoning = false;
+	const annotations = [], seen = new Set(), pending = new Set(), searches = new Set();
+	// 终态不一定重发正文。按输出项和内容序号暂存分片，完整快照覆盖同一段，不能重复拼接。
+	const messages = new Set(), keys = new Map();
+	const message = (index, id) => {
+		if (id !== undefined && (typeof id !== "string" || !id)) fail(INVALID);
+		if (index !== undefined && (!Number.isSafeInteger(index) || index < 0)) fail(INVALID);
+		const key = index ?? id ?? 0;
+		// 精简后的终态列表可能省略前面的项，此时不能仅按位置把新消息归到先前的进度说明。
+		const prior = keys.get(key);
+		const match = keys.get(id) ?? (id && prior?.id && prior.id !== id ? undefined : prior);
+		const row = match ?? { index: index ?? messages.size, parts: new Map() };
+		messages.add(row);
+		keys.set(key, row);
+		if (id) {
+			row.id = id;
+			keys.set(id, row);
+		}
+		return row;
+	};
+	const remember = (event, text, delta = false) => {
+		if (typeof text !== "string") fail(INVALID);
+		const row = message(event.output_index, event.item_id);
+		const key = event.content_index ?? 0;
+		if (!Number.isSafeInteger(key) || key < 0) fail(INVALID);
+		const part = row.parts.get(key) ?? { delta: "", full: "" };
+		if (delta) part.delta += text;
+		else if (text.trim()) part.full = text;
+		row.parts.set(key, part);
+	};
 	const cite = annotation => {
 		if (!question.webSearch || annotation?.type !== "url_citation") return;
 		extractAnnotations({ type: "response.output_text.annotation.added", annotation }, annotations, seen);
@@ -91,8 +119,40 @@ function streamText(body, question) {
 	const citePart = part => {
 		if (part?.type === "output_text" && Array.isArray(part.annotations)) part.annotations.forEach(cite);
 	};
+	const readItem = (item, index, done) => {
+		if (item.type === "reasoning") {
+			reasoning = true;
+			if ((!completed && (index !== undefined || item.id)) || keys.has(item.id)) message(index, item.id).hidden = true;
+			return "";
+		}
+		if (item.role !== undefined && item.role !== "assistant") fail(INVALID);
+		if (item.phase === "commentary") {
+			message(index, item.id).hidden = true;
+			return "";
+		}
+		// 完整终态只用明确的 ID 关联旧消息，精简列表中的位置可能已变。
+		const row = completed ? keys.get(item.id) : message(index, item.id);
+		if (row?.hidden || !done) return "";
+		if (!Array.isArray(item.content)) fail(INVALID);
+		let text = "";
+		for (const part of item.content) {
+			if (part?.type !== "output_text" || typeof part.text !== "string") fail(INVALID);
+			citePart(part);
+			text += part.text;
+		}
+		if (!completed && text.trim()) row.full = text;
+		return text;
+	};
 	const search = (id, status) => {
 		if (!question.webSearch) fail(INVALID);
+		// 搜索前的说明不是搜索结果。终态重列工具时保留已经收到的搜索后正文。
+		if (!completed && !searches.has(id)) {
+			keys.clear();
+			messages.clear();
+			annotations.length = 0;
+			seen.clear();
+		}
+		searches.add(id);
 		if (status === "completed") pending.delete(id);
 		else if (status === "in_progress" || status === "searching") pending.add(id);
 		else fail("ChatGPT 联网搜索未完成，请重试或关闭联网搜索。");
@@ -117,6 +177,7 @@ function streamText(body, question) {
 			upstreamError(event.response?.error?.code ?? event.error?.code ?? event.code, undefined, question);
 		}
 		if (type === "response.cancelled" || type === "response.incomplete") fail("ChatGPT 未完成回答，请缩短问题后重试。");
+		if (type.startsWith("response.refusal.") || event.part?.type === "refusal") fail("ChatGPT 拒绝了此次请求。");
 		if (type.startsWith("response.web_search_call.")) search(event.item_id, type.split(".").pop());
 		if (type === "response.output_item.added" || type === "response.output_item.done") {
 			const item = event.item;
@@ -124,40 +185,41 @@ function streamText(body, question) {
 			if (item?.type === "web_search_call") search(item.id, item.status ?? (done ? "completed" : "in_progress"));
 			else if (!["reasoning", "message"].includes(item?.type)) fail(INVALID);
 			if (done && item.status !== undefined && item.status !== "completed") fail(INVALID);
-			if (done && item.type === "message" && item.phase !== "commentary" && Array.isArray(item.content)) item.content.forEach(citePart);
+			if (item.type !== "web_search_call") readItem(item, event.output_index, done);
 		}
 		if (type === "response.output_text.annotation.added") cite(event.annotation);
-		if (type === "response.content_part.done") citePart(event.part);
-		if (type === "response.output_text.delta") {
-			if (typeof event.delta !== "string") fail(INVALID);
-			text += event.delta;
+		if (type === "response.content_part.done" && event.part?.type === "output_text") {
+			remember(event, event.part.text);
+			citePart(event.part);
 		}
+		if (type === "response.output_text.delta") remember(event, event.delta, true);
+		if (type === "response.output_text.done") remember(event, event.text);
 		if (type === "response.completed") {
 			const response = event.response;
 			if (!response || typeof response !== "object" || Array.isArray(response) || (response.status !== undefined && response.status !== "completed")) fail(INVALID);
 			completed = true;
 			if (response.output === undefined) continue;
 			if (!Array.isArray(response.output)) fail(INVALID);
-			for (const item of response.output) {
+			for (const [index, item] of response.output.entries()) {
 				if (item?.type === "web_search_call") {
 					search(item.id, item.status ?? "completed");
 					continue;
 				}
-				if (item?.type === "reasoning" || (item?.type === "message" && item.phase === "commentary")) continue;
-				if (item?.type !== "message" || (item.status !== undefined && item.status !== "completed") || !Array.isArray(item.content)) fail(INVALID);
-				for (const part of item.content) {
-					if (part?.type !== "output_text" || typeof part.text !== "string") fail(INVALID);
-					citePart(part);
-					finalText += part.text;
-				}
+				if (!["message", "reasoning"].includes(item?.type) || (item.status !== undefined && item.status !== "completed")) fail(INVALID);
+				finalText += readItem(item, index, true);
 			}
-			// 终态含完整输出时不拼接重复的 delta，也不把中间说明作为最终答案。
-			text = finalText;
 		}
 	}
 	if (!completed) fail("ChatGPT 连接中断，未收到完成事件。");
 	if (pending.size) fail("ChatGPT 联网搜索未完成，请重试或关闭联网搜索。");
-	if (!text.trim()) fail("ChatGPT 没有返回文字。");
+	const text = finalText.trim() ? finalText : [...messages].filter(row => !row.hidden)
+		.sort((a, b) => a.index - b.index)
+		.map(row => row.full || [...row.parts].sort(([a], [b]) => a - b).map(([, part]) => part.full || part.delta).join("")).join("");
+	if (!text.trim()) {
+		const photos = question.input.reduce((n, { content }) => n + (Array.isArray(content) ? content.filter(p => p.type === "input_image").length : 0), 0);
+		const detail = [photos && "图片 " + photos, reasoning && "有推理", searches.size && "搜索 " + searches.size, "正文 0"].filter(Boolean).join("，");
+		fail("ChatGPT 没有返回文字。已完成（" + detail + "）。" + (searches.size ? "请关闭联网搜索后再试。" : "请换个问法重试。"));
+	}
 	return { text, ...(annotations.length && { annotations }) };
 }
 
@@ -176,6 +238,10 @@ function messageInput(messages) {
 			const text = content.join("\n");
 			if (!text.trim()) fail("对话中存在空消息。");
 			return { role, content: text };
+		}
+		// 视觉智能常常只传照片。已有提问和专用视觉提示词均保持原样。
+		if (!content.some(part => part.type === "input_text" && part.text.trim())) {
+			content.push({ type: "input_text", text: "请识别图片，按要求用文字回答。" });
 		}
 		return { role, content };
 	});

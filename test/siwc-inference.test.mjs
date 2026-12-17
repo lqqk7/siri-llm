@@ -209,7 +209,7 @@ test("订阅直连：视觉智能纯图、混排多图和带图追问保持顺�
 	const api = setup(catalog, answer, catalog, answer);
 	await api.ask(vision);
 	assert.deepEqual(JSON.parse(api.calls[1].body), {
-		model: "model-A", input: [{ role: "user", content: [imagePart(jpeg)] }], store: false, stream: true,
+		model: "model-A", input: [{ role: "user", content: [imagePart(jpeg), { type: "input_text", text: "请识别图片，按要求用文字回答。" }] }], store: false, stream: true,
 	});
 	await api.ask({ messages: [
 		user(png, { type: "text", text: "比较" }, webp),
@@ -262,6 +262,61 @@ const searchItem = status => ({ type: "web_search_call", id: "ws_1", status, act
 const searchEvent = status => ({ type: "response.web_search_call." + status, item_id: "ws_1" });
 const final = (...items) => ({ type: "response.completed", response: { status: "completed", output: items } });
 const output = (...annotations) => ({ type: "message", content: [{ type: "output_text", text: "答案", annotations }] });
+
+test("订阅识图：完成帧不重复正文时保留文字分片、文本完成、内容完成或消息完成事件中的回答", async () => {
+	const ref = { output_index: 1, item_id: "answer", content_index: 0 };
+	const item = { ...output(), id: "answer", role: "assistant", status: "completed", phase: "final_answer" };
+	const reasoning = { type: "reasoning", summary: [privateText] };
+	for (const events of [
+		[delta("答"), delta("案"), final()],
+		[delta("答案"), final(reasoning)],
+		[{ type: "response.output_item.done", item: reasoning }, delta("答案"), final(reasoning)],
+		[{ type: "response.output_item.added", output_index: 0, item: { type: "message", phase: "commentary" } }, final(output())],
+		[{ type: "response.output_item.added", output_index: 0, item: { type: "message", phase: "commentary", id: "c" } }, final(item)],
+		[{ ...ref, type: "response.output_text.done", text: "答案" }, final(reasoning)],
+		[{ ...ref, type: "response.content_part.done", part: item.content[0] }, complete],
+		[{ type: "response.output_item.done", output_index: 1, item }, final(reasoning, { ...item, content: [] })],
+		[{ ...ref, ...delta("答案") }, { ...ref, type: "response.output_text.done", text: "答案" },
+			{ ...ref, type: "response.content_part.done", part: item.content[0] },
+			{ type: "response.output_item.done", output_index: 1, item }, final()],
+	]) {
+		const api = setup(catalog, sse(...events));
+		assert.equal((await api.ask(vision)).text, "答案");
+		assert.equal(api.calls.length, 2);
+	}
+});
+
+test("订阅识图：按消息和内容序号还原正文，忽略过程说明、推理、搜索前的预告，不重复附上来源", async () => {
+	const commentary = { type: "message", id: "c", phase: "commentary", content: [{ type: "output_text", text: privateText }] };
+	const progress = [
+		{ type: "response.output_item.added", output_index: 0, item: { ...commentary, content: [] } },
+		{ ...delta(privateText), item_id: "c", output_index: 0 },
+		{ type: "response.output_item.done", output_index: 0, item: commentary },
+	];
+	const source = citation("https://example.org/source", "来源");
+	const first = { type: "response.content_part.done", output_index: 1, item_id: "a", content_index: 0, part: output(source).content[0] };
+	const second = { ...delta("完毕"), output_index: 1, item_id: "a", content_index: 1 };
+	const result = await setup(catalog, sse(...progress, second, first, annotation(source), final())).ask(both);
+	assert.equal(result.text, "答案完毕");
+	assert.equal(result.annotations.length, 1);
+	const searched = sse(searchEvent("searching"), searchEvent("completed"), first,
+		{ type: "response.output_item.done", item: searchItem("completed") }, final(searchItem("completed")));
+	assert.equal((await setup(catalog, searched).ask(both)).text, "答案");
+	for (const stream of [
+		sse(...progress, complete), sse(delta(privateText), final(commentary)),
+		sse(delta(privateText), searchEvent("searching"), searchEvent("completed"), final(searchItem("completed"))),
+		sse(first, { type: "response.failed" }), sse(first, { type: "response.incomplete" }), sse(first),
+		sse(first, { type: "response.output_item.done", item: { ...output(), status: "incomplete" } }, complete),
+		sse(first, { type: "response.refusal.done", refusal: privateText }, complete),
+		sse({ type: "response.output_text.done", text: token }, final()),
+	]) await assert.rejects(setup(catalog, stream).ask(both), err => !err.message.includes(privateText) && !err.message.includes(token));
+});
+
+test("订阅识图：确实没有文字时只报告阶段和计数，不重发图片或显示上游内容", async () => {
+	const api = setup(catalog, sse(final({ type: "reasoning", summary: [secret] })));
+	await assert.rejects(api.ask(vision), err => /没有返回文字/.test(err.message) && /图片 1/.test(err.message) && /正文 0/.test(err.message) && !err.message.includes(privateText) && !err.message.includes(token));
+	assert.equal(api.calls.length, 2);
+});
 
 test("订阅直连：搜索由服务端执行，增量及终态引用去重为 Siri 卡片，不泄露搜索词或重复文字", async () => {
 	const source = citation("https://example.com/a", "甲 \n 页");

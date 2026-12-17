@@ -19,7 +19,7 @@
 
 ## 在 iPhone 上直接使用 ChatGPT 订阅（Surge 测试版）
 
-[免证书登录测试模块](https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/Siri.LLM.LoginOnly.sgmodule)可以在 iPhone 独立登录，按需续期并测试一次文字问答。无需 Mac 或自建服务器。[1.9.0-beta.1 完整测试版](https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/Siri.LLM.SurgeLogin.sgmodule)支持图片识别、视觉智能、带图追问、可选联网搜索和设置页账号名覆盖。接管 Siri 仍需原项目的 HTTPS 解密设置。请按[安装与验证步骤](docs/SURGE-LOGIN.md)分阶段测试。
+[免证书登录测试模块](https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/Siri.LLM.LoginOnly.sgmodule)可以在 iPhone 独立登录，按需续期并测试一次文字问答。无需 Mac 或自建服务器。[1.9.0-beta.2 完整测试版](https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/Siri.LLM.SurgeLogin.sgmodule)支持图片识别、视觉智能、带图追问、可选联网搜索和设置页账号名覆盖。接管 Siri 仍需原项目的 HTTPS 解密设置。请按[安装与验证步骤](docs/SURGE-LOGIN.md)分阶段测试。
 
 ## 通过 Mac 使用 ChatGPT 订阅
 
