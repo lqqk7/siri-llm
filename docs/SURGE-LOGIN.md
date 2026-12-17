@@ -6,14 +6,14 @@
 
 本机订阅版已移除 Mac 桥接选项。原先选用本机订阅或 API 的用户无需更换服务商。如果旧设置曾选用桥接，请在「模型 → 对话模型 → 服务商」重新选择并保存。升级不会删除旧配对信息，也不会把请求自动改发到其他服务商。
 
-已经用过本机版的用户只需更新[完整测试模块](https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/Siri.LLM.SurgeLogin.sgmodule)。使用同一个测试地址安装的，在 Surge 中更新模块即可。旧版来自主分支时，请先停用旧版，再安装测试版。两个版本只启用一个。保留已设置好的 HTTPS 解密和证书，核对「设置 → 千问 → 反馈与申诉 → 设置 → 关于」中的版本号。
+已通过主分支地址安装的用户，在 Surge 中更新[完整模块](https://raw.githubusercontent.com/lqqk7/siri-llm/main/Siri.LLM.SurgeLogin.sgmodule)即可。已使用测试分支的 1.9.0-beta.6 时，两边的脚本相同，可以继续使用。若要跟随后续主分支更新，请停用旧模块，改用上面的主分支地址安装。只启用一个版本。保留已设置好的 HTTPS 解密和证书，核对「设置 → 千问 → 反馈与申诉 → 设置 → 关于」中的版本号。
 
 本次更新将脚本固定到新的 Git 提交。Surge 按脚本地址区分授权存储。若显示未登录，请回到[本机订阅设置](http://127.0.0.1:6152/siri-llm/)重新授权一次。请勿导出凭据或粘贴授权链接。退出旧版时请注意不要误断开新版本。
 
 ## 第一步　只测登录和一次问答
 
 1. 在 iPhone 的 Surge 里停用「Siri 大模型 · 回调检查」。保持局域网代理共享和 HTTPS 解密关闭。不要开启请求体抓包，也不要把登录链接或抓包记录转发给别人。
-2. 在「模块」中从 URL 安装[本机登录测试](https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/Siri.LLM.LoginOnly.sgmodule)。启用脚本、模块和 Surge 网络接管。
+2. 在「模块」中从 URL 安装[本机登录测试](https://raw.githubusercontent.com/lqqk7/siri-llm/main/Siri.LLM.LoginOnly.sgmodule)。启用脚本、模块和 Surge 网络接管。
 3. 用 Safari 打开[本机订阅设置](http://127.0.0.1:6152/siri-llm/)，点 **Continue with ChatGPT**。只有本机回调检查通过后才会前往 OpenAI。只在官方网页登录。核对应用名称「Siri 大模型（lqqk7）」及请求权限，自行决定是否允许使用订阅额度。
 4. 回到本机页面后，确认当前账号显示「已授权订阅」。点「测试一次问答」，脚本只会向当前账号的可用模型发送「请只回复 OK」。收到 OK 后页面会显示模型名。测试会消耗少量订阅额度。
 5. 关闭标签页，重新打开本机订阅设置，确认登录仍在。登录版没有千问或 Siri 拦截规则，不会修改当前服务商。
@@ -22,7 +22,7 @@
 
 ## 第二步　需要接管 Siri 时再安装完整版
 
-1. 停用「本机登录测试」和其他版本的 Siri 大模型模块，再安装[完整测试版](https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/Siri.LLM.SurgeLogin.sgmodule)。同一版本的两个模块固定使用同一个脚本路径，以便复用本机登录。
+1. 停用「本机登录测试」和其他版本的 Siri 大模型模块，再安装[完整测试版](https://raw.githubusercontent.com/lqqk7/siri-llm/main/Siri.LLM.SurgeLogin.sgmodule)。同一版本的两个模块固定使用同一个脚本路径，以便复用本机登录。
 2. 完整版沿用原项目的千问接管机制，要求 iOS 已配置千问，且用户愿意在该设备开启 Surge 的 HTTPS 解密并信任本人的证书。如果使用 iCloud 共享配置，请先切换到 iPhone 独立的本地配置副本，避免把证书私钥写进共享文件。启用前检查现有的解密域名和其他模块。完整模块只追加原版的千问、图片及本地面板主机。无需解密 ChatGPT 或 OpenAI。若不希望信任证书，可停在第一步。参见 [Surge 解密说明](https://manual.nssurge.com/http/mitm.html)和 [Apple 证书信任设置](https://support.apple.com/zh-cn/102390)。
 3. 打开 iOS「设置 → 千问 → 反馈与申诉 → 模型」。选择「ChatGPT 订阅」，按需点「登录或管理 ChatGPT」。回到原页面后点「刷新状态」，确认授权后保存。「ChatGPT」对应 OpenAI API。
 4. 用 Siri 提一个简短的通用文字问题，再追问一句。核对 Surge 面板显示的服务商、最近一次请求结果以及实际回复。仅登录网页显示 OK 还没有验证 Siri 接管。
