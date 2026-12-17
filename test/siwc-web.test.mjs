@@ -25,7 +25,9 @@ test("仅注册本机宿主后显示订阅入口，刷新不丢草稿，测试�
 	panel.choose(panel.select("对话模型", "服务商"), "siwc");
 	assert.deepEqual(panel.labels("对话模型"), ["服务商", "当前账号", "订阅状态", "模型"]);
 	assert.ok(!panel.titles().includes("绘图"));
-	assert.ok(!panel.titles().includes("联网搜索"));
+	assert.ok(panel.isOn("联网搜索"), "保留已开启的联网开关");
+	assert.match(panel.section("联网搜索").textContent, /取决于模型与账号权限/);
+	assert.match(panel.activeNote("联网搜索")[0], /引用/);
 	const card = panel.section("对话模型");
 	assert.match(card.textContent, /未登录/);
 	assert.match(card.textContent, /自动续期/);
@@ -61,6 +63,7 @@ test("仅注册本机宿主后显示订阅入口，刷新不丢草稿，测试�
 	assert.equal(panel.section("测试连接").querySelector(".reply").textContent, "pong");
 	assert.equal(calls.length, 1);
 	assert.equal(calls[0].model, "auto");
+	assert.equal(calls[0].webSearch, true);
 	assert.deepEqual(readSettings(), {});
 	panel.button("保存").click();
 	await panel.settle();
@@ -75,5 +78,46 @@ test("仅注册本机宿主后显示订阅入口，刷新不丢草稿，测试�
 	assert.ok(!panel.dump().includes("unused-secret"));
 	panel.choose(panel.select("对话模型", "服务商"), "openai");
 	assert.ok(panel.titles().includes("绘图"));
+	assert.equal(surge.calls.length, 0);
+});
+
+test("本机订阅按需联网和识图，账号名预览随模板、固定名称及接管开关更新", async () => {
+	registerPhonePlan({
+		status: () => ({ activeId: "local", accounts: [{ id: "local", label: "A*** 01", enabled: true, signedIn: true }] }),
+	});
+	const panel = await openPanel({ args: { Provider: "siwc", AccountText: "{model} · {balance}" } });
+	const preview = () => panel.value("通用", "显示预览");
+	const type = text => panel.type(panel.input("通用", "账号名"), text);
+	assert.equal(panel.heroValue("设置页账号名"), "ChatGPT 订阅 · 本机");
+	assert.ok(!panel.hasHeroRow("余额"));
+	assert.equal(panel.isOn("联网搜索"), false);
+	assert.match(panel.section("对话模型").textContent, /图片会发给 ChatGPT/);
+	assert.match(panel.activeNote("视觉智能")[0], /发送照片/);
+	assert.match(panel.activeNote("Siri 对话")[0], /带图追问/);
+	assert.ok(!panel.expand("视觉智能提示词").textContent.includes("仅处理文字"));
+	assert.ok(panel.isOn("设置页账号名"));
+	assert.equal(preview(), "ChatGPT 订阅 · 本机");
+	assert.match(panel.section("通用").textContent, /iOS 设置 → 千问/);
+	type("{provider} · {account} · {balance} · {model}");
+	assert.equal(preview(), "ChatGPT 订阅 · 本机 · A*** 01 · auto");
+	type("我的助手");
+	assert.equal(preview(), "我的助手");
+	panel.toggle("设置页账号名");
+	assert.equal(preview(), "千问原账号");
+	panel.toggle("联网搜索");
+	panel.button("保存").click();
+	await panel.settle();
+	assert.deepEqual(readSettings(), { EnableAccount: "0", WebSearch: "1", AccountText: "我的助手" });
+	assert.equal(panel.heroValue("设置页账号名"), "千问原账号");
+	panel.toggle("设置页账号名");
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(panel.heroValue("设置页账号名"), "我的助手");
+	assert.ok(panel.isOn("联网搜索"));
+	panel.choose(panel.select("对话模型", "服务商"), "codex");
+	assert.ok(!panel.titles().includes("联网搜索"));
+	assert.match(panel.activeNote("视觉智能")[0], /不上传照片/);
+	assert.match(panel.activeNote("Siri 对话")[0], /文字问题/);
+	assert.match(panel.expand("视觉智能提示词").textContent, /仅处理文字/);
 	assert.equal(surge.calls.length, 0);
 });

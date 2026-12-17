@@ -187,7 +187,7 @@ function resolveBuiltin(name, text) {
 		if (status?.unavailable) return failed("无法读取本机 ChatGPT 授权，请检查 Surge 存储。");
 		if (!account?.id || !account.signedIn) return failed("请在本机订阅面板登录并选择 ChatGPT 账号。");
 		if (!account.enabled) return failed("请重新登录 ChatGPT 并授权使用订阅额度。");
-		return { ok: true, provider: name, label: preset.label, format: preset.format, model, vision: false, site: preset.site, accountId: account.id };
+		return { ok: true, provider: name, label: preset.label, format: preset.format, model, vision: preset.vision, site: preset.site, accountId: account.id, accountLabel: account.label };
 	}
 	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");
 	const body = preset.body?.(model) ?? {};
@@ -245,7 +245,7 @@ export function resolveConfig(args) {
 	const mergedBody = customId ? { ...thinkingBody, ...resolved.body } : { ...resolved.body, ...thinkingBody };
 	const base = Object.keys(mergedBody).length > 0 ? { ...resolved, body: mergedBody } : resolved;
 
-	const search = !isSubscription(name) && text("WebSearch") === "1" ? resolveServerTools(base) : null;
+	const search = name !== "codex" && text("WebSearch") === "1" ? resolveServerTools(base) : null;
 	const image = resolveImage(args);
 	const maxTokens = Number.parseInt(text("MaxTokens"), 10);
 	return {
@@ -258,7 +258,7 @@ export function resolveConfig(args) {
 		composePrompt: text("ComposePrompt") || (isSubscription(name) ? PRIVATE_COMPOSE_PROMPT : DEFAULT_COMPOSE_PROMPT),
 		visionPrompt: text("VisionPrompt") || DEFAULT_VISION_PROMPT,
 		image,
-		accountText: text("AccountText") || DEFAULT_ACCOUNT_TEXT,
+		accountText: text("AccountText") || (name === "siwc" ? "{provider}" : DEFAULT_ACCOUNT_TEXT),
 	};
 }
 

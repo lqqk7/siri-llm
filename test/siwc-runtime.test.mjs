@@ -7,7 +7,7 @@ import { bundleOptions } from "../bundle-options.mjs";
 import { PANEL, ORIGIN, request } from "../src/siwc/host.mjs";
 import { modules, FILE, VERSION } from "../src/siwc/module.mjs";
 import { createSurge } from "./surge-env.mjs";
-import { joinDeltas, parseFrames, siriBody } from "./helpers.mjs";
+import { AGENTS, joinDeltas, parseFrames, siriBody, visionBody } from "./helpers.mjs";
 
 const { outputFiles } = await build({
 	...bundleOptions, entryPoints: { "SiriLLM.siwc": "src/siwc/entry.mjs" }, write: false,
@@ -25,7 +25,7 @@ function idToken(nonce) {
 	return payload + "." + sign("sha256", Buffer.from(payload), privateKey).toString("base64url");
 }
 
-function setup() {
+function setup(respondToModel) {
 	const s = createSurge(), logs = [], calls = [], visible = [];
 	let nonce, token = "", ticket = "";
 	function respond(opts) {
@@ -42,7 +42,7 @@ function setup() {
 		if (path === issuer + "/.well-known/openid-configuration") return { issuer, revocation_endpoint: issuer + "/oauth/revoke" };
 		if (path === issuer + "/oauth/revoke") return "";
 		if (path === api + "/models") return { models: [{ visibility: "list", display_name: "Test", slug: "test-model" }] };
-		if (path === api + "/responses") return 'data: {"type":"response.output_text.delta","delta":"OK"}\n\ndata: {"type":"response.completed","response":{"status":"completed"}}\n\n';
+		if (path === api + "/responses") return respondToModel?.(JSON.parse(opts.body)) ?? 'data: {"type":"response.output_text.delta","delta":"OK"}\n\ndata: {"type":"response.completed","response":{"status":"completed"}}\n\n';
 		throw new Error("未预期的外部请求");
 	}
 	function http(opts, cb) {
@@ -99,7 +99,24 @@ function setup() {
 		assert.match(html, /已授权订阅/);
 		return html.match(/data-kind="smoke" data-account-id="([\w-]+)"/)[1];
 	}
-	return { s, logs, calls, visible, run, action, login, page };
+	async function save(set) {
+		const entry = await run("https://oauth2-open.qianwen.com/gateway/oauth/banned");
+		const panelToken = new URL(entry.headers.Location).searchParams.get("t");
+		const result = await run("https://siri-llm.invalid/siri-llm/api/save", "POST", { "X-Siri-Token": panelToken }, JSON.stringify({ set }));
+		assert.equal(result.status, 200);
+		const data = JSON.parse(result.body);
+		assert.equal(data.config.ok, true);
+		return data;
+	}
+	async function ask(body, agent = AGENTS.chat, session = "") {
+		const url = "https://prod-yabuli.qianwen.com/v1/sessions/" + (session ? session + "/" : "") + "responses";
+		const result = await run(url, "POST", { "user-agent": agent }, JSON.stringify(body));
+		assert.equal(result.status, 200);
+		const frames = parseFrames(result.body);
+		return { frames, ...joinDeltas(frames) };
+	}
+	const sent = () => calls.filter(c => c.url === api + "/responses").map(c => JSON.parse(c.body));
+	return { s, logs, calls, visible, run, action, login, page, save, ask, sent };
 }
 
 test("免证书模块只匹配本机面板及自己的 6152 回调，两个模块锁定同一脚本路径", () => {
@@ -142,11 +159,7 @@ test("同一个 Surge 产物跨多个 WebView 串联授权、验签、轮换、�
 	assert.deepEqual(JSON.parse(smoke.body), { ok: true, passed: true, model: "test-model" });
 	assert.equal(new URLSearchParams(f.calls[2].body).get("refresh_token"), "secret-original-refresh");
 	assert.deepEqual(JSON.parse(f.calls.at(-1).body).input, [{ role: "user", content: "请只回复 OK" }]);
-	const entry = await f.run("https://oauth2-open.qianwen.com/gateway/oauth/banned");
-	const panelToken = new URL(entry.headers.Location).searchParams.get("t");
-	const save = await f.run("https://siri-llm.invalid/siri-llm/api/save", "POST", { "X-Siri-Token": panelToken }, JSON.stringify({ set: { Provider: "siwc" } }));
-	assert.equal(JSON.parse(save.body).config.ok, true);
-	assert.equal(JSON.parse(save.body).phonePlan.activeId, accountId);
+	assert.equal((await f.save({ Provider: "siwc" })).phonePlan.activeId, accountId);
 	const ask = () => f.run("https://prod-yabuli.qianwen.com/v1/sessions/responses", "POST", {}, JSON.stringify(siriBody([{ type: "text", text: "请回答" }])));
 	const content = s => joinDeltas(parseFrames(s.body)).json.content;
 	assert.equal(content(await ask()), "OK");
@@ -161,4 +174,135 @@ test("同一个 Surge 产物跨多个 WebView 串联授权、验签、轮换、�
 	assert.match(content(await ask()), /登录/);
 	assert.equal(f.calls.length, n);
 	assert.doesNotMatch(JSON.stringify([f.logs, f.visible, f.s.notifications, Array.from(f.s.store)]), /secret-original|secret-new|test-code|test@example\.com|fixture-only.{1,15}eyJ/);
+});
+
+test("原面板保存本机订阅和固定账号名，设置页保留原账号 ID，关闭接管后放行", async () => {
+	const f = setup();
+	await f.login();
+	const name = "我的 ChatGPT";
+	const settings = { Provider: "siwc", EnableAccount: "1", AccountText: name, WebSearch: "1" };
+	const saved = await f.save(settings);
+	for (const [key, value] of Object.entries(settings)) assert.equal(saved.values[key], value, key);
+	assert.equal(saved.status.accountName, name);
+	const account = () => f.run("https://oauth2-open.qianwen.com/gateway/oauth2/me", "GET", { authorization: "Bearer h." + b64({ sub: "12345" }) + ".s" });
+	const before = f.calls.length;
+	const result = await account();
+	assert.equal(result.status, 200);
+	assert.deepEqual(JSON.parse(result.body), { id: "12345", name });
+	const off = await f.save({ EnableAccount: "0" });
+	assert.equal(off.status.accountName, "千问原账号");
+	assert.deepEqual(Object.keys(await account()), []);
+	assert.equal(f.calls.length, before, "本机账号名不查询订阅或余额");
+});
+
+// 真实的 1×1 红色 RGB PNG，包含完整 IDAT 和 IEND。
+const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+const photo = { type: "image_url", image_url: { url: png } };
+const text = value => ({ type: "text", text: value });
+const eventData = (frames, name) => frames.find(f => f.event === name)?.data[name];
+
+test("本机订阅将 Siri 图片转换为 input_image，同会话纯文字追问带回原图与首轮回答", async () => {
+	const f = setup(req => {
+		if (!req.input[0].content[0].image_url) return;
+		const delta = req.input.length === 1 ? "红色" : "仍是红色";
+		return "data: " + JSON.stringify({ type: "response.output_text.delta", delta }) + '\n\ndata: {"type":"response.completed","response":{"status":"completed"}}\n\n';
+	});
+	await f.login();
+	await f.save({ Provider: "siwc" });
+	const first = await f.ask(siriBody([photo, text("这是什么颜色")]));
+	assert.equal(first.json.content, "红色");
+	const session = eventData(first.frames, "session.created").id;
+	const choice = eventData(first.frames, "session.response.choices[].added").choice.id;
+	assert.ok(session && choice);
+	const second = await f.ask({ ...siriBody([text("再看一下")]), previous_choice_id: choice }, AGENTS.chat, session);
+	assert.equal(second.json.content, "仍是红色");
+	assert.equal(eventData(second.frames, "session.created"), undefined);
+	const requests = f.sent();
+	assert.equal(requests.length, 2);
+	const [initial, followUp] = requests;
+	assert.equal(initial.input.length, 1);
+	assert.equal(initial.input[0].role, "user");
+	const parts = initial.input[0].content;
+	assert.equal(parts.find(p => p.type === "input_image")?.image_url, png);
+	assert.equal(parts.find(p => p.type === "input_text")?.text, "这是什么颜色");
+	assert.deepEqual(followUp.input, [initial.input[0], { role: "assistant", content: "红色" }, { role: "user", content: "再看一下" }]);
+	for (const req of requests) {
+		assert.equal(req.store, false);
+		assert.equal(req.stream, true);
+		assert.ok(!("previous_response_id" in req));
+	}
+	await f.ask(siriBody([text("新问题")]));
+	assert.deepEqual(f.sent()[2].input, [{ role: "user", content: "新问题" }], "新会话不应携带历史图片");
+	assert.doesNotMatch(JSON.stringify([f.logs, f.visible]), /iVBORw0KGgo|secret-original|secret-new/);
+});
+
+test("本机订阅接收视觉智能的纯照片和专用提示词，返回相机所需的 Siri 事件", async () => {
+	const f = setup();
+	await f.login();
+	await f.save({ Provider: "siwc", VisionPrompt: "仅描述照片颜色", WebSearch: "0" });
+	const { frames, json } = await f.ask(visionBody([photo]), AGENTS.vision);
+	assert.deepEqual(json, { content: "OK", summary: "OK", suggestions: ["", "", ""] });
+	assert.equal(eventData(frames, "session.response.created").model, "qwenapp-apple-tqa");
+	assert.equal(frames.at(-1).data["session.response.done"].model, "qwenapp-apple-vqa-siri");
+	const [req] = f.sent();
+	assert.match(req.instructions, /仅描述照片颜色/);
+	assert.equal(req.input[0].content.find(p => p.type === "input_image")?.image_url, png);
+	assert.ok(!("tools" in req), "不转发视觉智能自带的客户端工具");
+	const session = eventData(frames, "session.created").id;
+	const choice = eventData(frames, "session.response.choices[].added").choice.id;
+	const next = await f.ask(visionBody([text("颜色深吗")], { previous_choice_id: choice }), AGENTS.vision, session);
+	assert.equal(next.frames.at(-1).data["session.response.done"].model, "qwenapp-apple-vqa-siri");
+	const followUp = f.sent()[1];
+	assert.match(followUp.instructions, /仅描述照片颜色/);
+	assert.deepEqual(followUp.input, [req.input[0], { role: "assistant", content: "OK" }, { role: "user", content: "颜色深吗" }]);
+});
+
+test("本机订阅开启联网时发送 web_search 并把搜索来源转为 Siri 引用卡，关闭后不发送工具", async () => {
+	const web = { id: "ws_1", type: "web_search_call", status: "completed", action: { type: "search", query: "官方说明" } };
+	const source = { title: "官方说明", url: "https://example.org/guide" };
+	const citation = { type: "url_citation", ...source, start_index: 0, end_index: 2 };
+	const message = { type: "message", role: "assistant", content: [{ type: "output_text", text: "结果", annotations: [citation] }] };
+	const f = setup(req => {
+		if (!req.tools) return;
+		return [
+			{ type: "response.output_item.added", item: { ...web, status: "in_progress" } },
+			{ type: "response.output_item.done", item: web },
+			{ type: "response.output_text.delta", delta: "结果" },
+			{ type: "response.completed", response: { status: "completed", output: [web, message] } },
+		].map(event => "data: " + JSON.stringify(event) + "\n\n").join("");
+	});
+	await f.login();
+	await f.save({ Provider: "siwc", WebSearch: "1" });
+	const citations = frames => frames.filter(f => f.event.endsWith("text.annotations[].added")).map(f => f.data[f.event].annotation.url_citation);
+	const question = siriBody([text("查一下官方说明")]);
+	const on = await f.ask(question);
+	assert.deepEqual(f.sent()[0].tools, [{ type: "web_search" }]);
+	assert.equal(on.json.content, "结果");
+	assert.deepEqual(citations(on.frames), [{ index: 0, ...source }]);
+	const camera = await f.ask(visionBody([photo]), AGENTS.vision);
+	assert.deepEqual(f.sent()[1].tools, [{ type: "web_search" }]);
+	assert.equal(f.sent()[1].input[0].content[0].image_url, png);
+	assert.deepEqual(citations(camera.frames), [{ index: 0, ...source }]);
+	await f.save({ WebSearch: "0" });
+	const off = await f.ask(question);
+	assert.equal(f.sent().length, 3);
+	assert.ok(!("tools" in f.sent()[2]));
+	assert.equal(off.json.content, "OK");
+	assert.deepEqual(citations(off.frames), []);
+});
+
+test("本机订阅退出时只清除本账号的照片和前文，保留其他账号和 API 会话", async () => {
+	const f = setup();
+	const id = await f.login();
+	await f.save({ Provider: "siwc" });
+	await f.ask(siriBody([photo, text("识图")]));
+	const key = "SiriLLMSessions";
+	const sessions = JSON.parse(f.s.store.get(key));
+	assert.ok(Object.keys(sessions).some(k => k.startsWith("siwc/" + id + "/")));
+	assert.ok(f.s.store.get(key).includes("iVBORw0KGgo"));
+	const others = { "siwc/other/one": { t: 1, messages: [] }, api: { t: 2, messages: [] } };
+	f.s.store.set(key, JSON.stringify({ ...sessions, ...others }));
+	const result = JSON.parse((await f.action({ kind: "logout", accountId: id })).body);
+	assert.ok(result.status.historyCleared);
+	assert.deepEqual(JSON.parse(f.s.store.get(key)), others);
 });

@@ -37,7 +37,7 @@ function browser(ticket) {
 		const button = event.target.closest("button");
 		if (!button || button.disabled) return;
 		const { kind, accountId } = button.dataset;
-		if (kind === "logout" && !confirm("退出这个账号并尝试撤销本机授权？")) return;
+		if (kind === "logout" && !confirm("退出这个账号、清除其本机临时对话和照片，并尝试撤销授权？")) return;
 		controls.forEach(item => item.disabled = true);
 		message.textContent = kind === "smoke" ? "正在请求一次简短回复…" : "正在处理…";
 		try {
@@ -64,6 +64,7 @@ function browser(ticket) {
 				message.textContent = (data.passed ? "测试通过，收到 OK" : "收到回复，但内容不符合预期") + " · " + data.model;
 				return;
 			}
+			if (kind === "logout" && !data.status.historyCleared) alert("已退出，清除本机临时对话失败，请检查 Surge 存储。");
 			if (kind === "logout" && !data.status.revoked) alert("已在本机退出，未确认远端撤销。请在 ChatGPT 设置中断开本应用。");
 			location.reload();
 		} catch {
@@ -100,7 +101,7 @@ button{font:600 16px system-ui;color:var(--accent);background:var(--tint);border
 div{display:flex;flex-wrap:wrap;gap:10px}main>button{width:100%;margin-top:8px}button[data-kind=smoke],main>button:first-of-type{background:var(--ink);color:var(--card)}
 button:disabled{opacity:.55}#message{font-weight:600;color:var(--accent);overflow-wrap:anywhere}small{display:block;margin-top:20px;font-size:13px;color:var(--dim)}
 </style></head><body><header>Siri 大模型 · 本机设置</header><main><h1>ChatGPT 订阅</h1>
-<p>使用自己的 ChatGPT 额度回答文字问题。登录会前往 OpenAI 官方网页。授权保存在本机 Surge 脚本存储中，使用时按需续期。</p>
+<p>使用自己的 ChatGPT 额度进行对话、识图和可选的联网搜索。登录会前往 OpenAI 官方网页。授权保存在本机 Surge 脚本存储中，使用时按需续期。</p>
 ${rows}
 ${active?.enabled ? button("smoke", "测试一次问答", active.id) : ""}
 ${button("login", accounts.length ? "添加其他 ChatGPT 账号" : "Continue with ChatGPT")}

@@ -145,14 +145,15 @@ export function client(boot) {
 	const missingItem = raw => ({ id: raw, label: "已删除的服务商", arg: "Missing_", model: "", missing: true, image: null });
 	const pickProvider = (read, name) => providers(read).find(item => item.id === read(name)) || (read(name).startsWith("custom:") ? missingItem(read(name)) : null);
 	const provider = () => pickProvider(val, "Provider") || view.providers[0];
-	const subscription = () => ["codex", "siwc"].includes(provider().id);
+	const phone = () => provider().id === "siwc";
+	const subscription = () => phone() || provider().id === "codex";
 	const phoneAccount = () => view.phonePlan?.accounts.find(a => a.id === view.phonePlan.activeId);
 	const phoneRows = () => {
 		const account = phoneAccount();
 		const state = view.phonePlan?.unavailable ? "存储不可用" : account?.enabled ? "已授权" : account?.signedIn ? "未授权订阅" : view.phonePlan?.pending ? "等待登录" : "未登录";
 		return [staticRow("当前账号", account?.label || "—"), staticRow("订阅状态", state, account?.enabled ? "good" : "bad")];
 	};
-	const testDisabled = () => provider().id === "siwc" && !phoneAccount()?.enabled;
+	const testDisabled = () => phone() && !phoneAccount()?.enabled;
 	const savedProvider = () => pickProvider(saved, "Provider") || view.providers[0];
 	const imageProvider = () => providers(val).find(item => item.id === val("ImageProvider")) || null;
 	const keyName = item => item.arg + "Key";
@@ -236,10 +237,10 @@ export function client(boot) {
 	const group = (title, rows, footer, hint) => card({ title, hint }, list(rows), footer ? foot(footer) : null);
 
 	/** 一行输入框：左边是名称，右边填内容 */
-	const textRow = ({ title, name, placeholder, numeric, after, onedit }) => {
+	const textRow = ({ title, name, placeholder, numeric, after, onedit, value = val(name) }) => {
 		const input = h("input", {
 			type: "text",
-			value: val(name),
+			value,
 			placeholder,
 			autocomplete: "off",
 			autocapitalize: "off",
@@ -609,7 +610,7 @@ export function client(boot) {
 				h("a", { class: "link", href: "http://127.0.0.1:6152/siri-llm/", target: "_blank", rel: "noopener noreferrer" }, "登录或管理 ChatGPT"),
 				linkButton("刷新状态", reloadStatus),
 			));
-			return group("对话模型", rows, "在本机独立页面登录，返回后点「刷新状态」，再发送测试并保存。仅支持文字对话和撰写。使用时自动续期，授权失效后请重新登录。");
+			return group("对话模型", rows, "在本机独立页面登录，返回后点「刷新状态」，再发送测试并保存。按需自动续期。支持文字、识图和带图追问，图片会发给 ChatGPT。");
 		}
 		if (item.id === "codex") {
 			rows.push(textRow({ title: "Mac 地址", name: "CodexURL", placeholder: "http://127.0.0.1:8765/v1" }));
@@ -702,6 +703,7 @@ export function client(boot) {
 		const item = provider();
 		const format = chatFormat();
 		const model = val(modelName(item)) || item.model || "";
+		if (item.id === "siwc") return { hint: "取决于模型与账号权限", phone: true };
 		if (item.id === "deepseek") return { hint: "只有 deepseek-flash 支持", exclusive: true };
 		if (format === "gemini") return { hint: "使用 Gemini 原生 Google 搜索", exclusive: true };
 		if (format === "responses") return { hint: item.id === "grok" ? "使用 Grok 原生 web_search" : "使用 Responses 原生 web_search", exclusive: false };
@@ -736,8 +738,8 @@ export function client(boot) {
 			h(
 				"div",
 				{ class: "explain" },
-				h("p", { class: "summary" }, "Siri 对话和视觉智能在回答前先上网搜索，回答里附上来源卡片。"),
-				h("p", { class: "state" + (on ? " active" : "") }, cap.exclusive ? "打开：与画图自动切换（画图或改图时暂停联网）。" : "打开：可与画图同时使用。"),
+				h("p", { class: "summary" }, cap.phone ? "允许 Siri 对话和视觉智能按需联网。" : "Siri 对话和视觉智能在回答前先上网搜索，回答里附上来源卡片。"),
+				h("p", { class: "state" + (on ? " active" : "") }, cap.phone ? "打开：有引用时显示来源。" : cap.exclusive ? "打开：与画图自动切换（画图或改图时暂停联网）。" : "打开：可与画图同时使用。"),
 				h("p", { class: "state" + (on ? "" : " active") }, "关闭：只用模型自己的知识回答。"),
 			),
 		);
@@ -799,7 +801,7 @@ export function client(boot) {
 						),
 						mode === "custom" ? areaRow({ value: val(name) || builtin, rows: 12, oninput: event => edit(name, event.target.value) }) : areaRow({ value: builtin, rows: 9, readonly: true }),
 					]),
-					foot((mode === "custom" ? "上面是内置提示词，可以直接在它的基础上改。\n全部删掉就等于用内置的。\n" : "这是内置提示词。想自己写，点上面的「自定义」。\n") + (subscription() ? "订阅模式仅处理文字，不附带设备时间和时区。" : def.notes)),
+					foot((mode === "custom" ? "上面是内置提示词，可以直接在它的基础上改。\n全部删掉就等于用内置的。\n" : "这是内置提示词。想自己写，点上面的「自定义」。\n") + (phone() ? "不附带设备时间和时区。" : provider().id === "codex" ? "订阅模式仅处理文字，不附带设备时间和时区。" : def.notes)),
 				]
 			: [];
 		return h("section", { class: "card" + (open ? " open" : "") }, head, ...body);
@@ -812,8 +814,9 @@ export function client(boot) {
 	/** 一类接管：开关 + 说明（做什么、打开会怎样、关闭会怎样）+ 识别依据。当前的状态那一条会高亮 */
 	const featureCard = item => {
 		const on = featureOn(item);
-		if (subscription() && item.id === "vision") item = { ...item, on: "打开：本机提示不支持识图，不上传照片。" };
-		if (subscription() && item.id === "chat") item = { ...item, on: "打开：使用 ChatGPT 订阅回答文字问题。" };
+		if (subscription() && item.id === "vision") item = { ...item, on: phone() ? "打开：发送照片给 ChatGPT 识别。" : "打开：本机提示不支持识图，不上传照片。" };
+		if (subscription() && item.id === "chat") item = { ...item, on: phone() ? "打开：支持文字和带图追问。" : "打开：使用 ChatGPT 订阅回答文字问题。" };
+		if (phone() && item.id === "account") item = { ...item, on: "打开：在「设置 → 通用」自定义账号名。" };
 		return h(
 			"section",
 			{ class: "card" },
@@ -833,6 +836,33 @@ export function client(boot) {
 
 	// ---------- 设置页 ----------
 
+	// 客户端在输入时预览，不把每次按键发给接口。分段规则与 renderAccountName 一致。
+	const accountRows = () => {
+		const name = "AccountText";
+		const title = "账号名";
+		const placeholder = "{model} · {balance}";
+		if (!phone()) return [textRow({ title, name, placeholder })];
+		const preview = h("span", { class: "value" });
+		const update = () => {
+			const { label, model } = provider();
+			const fields = { provider: label, model, account: phoneAccount()?.label };
+			const template = val(name).trim();
+			const parts = template === placeholder ? [] : template.split(SEP);
+			const rendered = parts.map(part => {
+				let empty = false;
+				const text = part.replace(/\{(\w+)\}/g, (_, key) => {
+					if (Object.hasOwn(fields, key) && fields[key]) return fields[key];
+					empty = true;
+					return "";
+				});
+				return empty ? "" : text.trim();
+			}).filter(Boolean).join(SEP);
+			preview.textContent = val("EnableAccount") === "0" ? "千问原账号" : testDisabled() ? label + SEP + "未配置" : rendered || label;
+		};
+		update();
+		return [textRow({ title, name, placeholder: "{provider}", value: val(name) === placeholder ? "" : val(name), onedit: update }), row(label("显示预览"), preview)];
+	};
+
 	const generalCard = () => {
 		const levels = [
 			["OFF", "关闭"],
@@ -848,13 +878,13 @@ export function client(boot) {
 				textRow({ title: "回答长度上限", name: "MaxTokens", placeholder: "不限制", numeric: true }),
 				textRow({ title: "请求策略", name: "Policy", placeholder: "自动" }),
 			]),
-			textRow({ title: "账号名", name: "AccountText", placeholder: "{model} · {balance}" }),
+			...accountRows(),
 			selectRow({ title: "日志等级", name: "LogLevel", options: levels, fallback: "WARN", after: () => {} }),
 		];
 		return group(
 			"通用",
 			rows,
-			"最多等待：要等模型写完才会显示，范围 " + view.limits.timeout.min + " 到 " + view.limits.timeout.max + "。\n" + (provider().id === "siwc" ? "" : provider().id === "codex" ? "连接 Mac 使用直连，桥接最多等待 55 秒。\n" : "请求策略：连不上时，填你的代理策略组名称。\n") + "账号名：显示在 iOS 设置里千问的账号处。可以用 {provider} 服务商、{model} 模型名、{balance} 余额，用「 · 」隔开；某一段是空的就不显示。",
+			"最多等待：要等模型写完才会显示，范围 " + view.limits.timeout.min + " 到 " + view.limits.timeout.max + "。\n" + (phone() ? "在「接管」打开「设置页账号名」。iOS 设置 → 千问显示固定文字或模板，如 {provider} · {account}。{account} 为脱敏别名，{model} 为模型名。" : (provider().id === "codex" ? "连接 Mac 使用直连，桥接最多等待 55 秒。\n" : "请求策略：连不上时，填你的代理策略组名称。\n") + "账号名：显示在 iOS 设置里千问的账号处。可以用 {provider} 服务商、{model} 模型名、{balance} 余额，用「 · 」隔开；某一段是空的就不显示。"),
 		);
 	};
 
@@ -1069,7 +1099,7 @@ export function client(boot) {
 		if (result.ok && view) {
 			view.phonePlan = result.phonePlan;
 			applyRuntime(result);
-			if (provider().id === "siwc") {
+			if (phone()) {
 				renderOne("model");
 				renderOne("test");
 			}

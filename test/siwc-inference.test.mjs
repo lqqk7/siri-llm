@@ -192,3 +192,139 @@ test("订阅直连：续期和授权失败安全提示，不透传内部错误�
 	}
 	assert.equal(count, 0);
 });
+
+// 三幅本地生成的 2 × 2 静态纯色小图。测试不下载图片。
+const png = { type: "image", mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACAQMAAABIeJ9nAAAAA1BMVEUAAIBKwr76AAAADElEQVQI12NgYGAAAAAEAAEnNCcKAAAAAElFTkSuQmCC" };
+const webp = { type: "image", mime: "image/webp", data: "UklGRjYAAABXRUJQVlA4ICoAAABwAQCdASoCAAIAAgA0JaACdAFAAAD++sQ//0JP/+Js//pNnwiowmkjsAA=" };
+const jpeg = { type: "image", mime: "image/jpeg", data: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAACAAIDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAVAQEBAAAAAAAAAAAAAAAAAAAFCP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/ADSVWEf/2Q==" };
+const user = (...parts) => ({ role: "user", parts });
+const vision = { messages: [user(jpeg)] };
+const web = { ...question, webSearch: true };
+const both = { ...vision, webSearch: true };
+const imagePart = p => ({ type: "input_image", image_url: "data:" + p.mime + ";base64," + p.data, detail: "auto" });
+const capable = { ...row("both"), input_modalities: ["text", "image"], web_search_tool_type: "text" };
+const textOnly = { ...row("plain"), input_modalities: ["text"], supports_web_search: false };
+
+test("订阅直连：视觉智能纯图、混排多图和带图追问保持顺序，不上传文件或追加用户位置", async () => {
+	const api = setup(catalog, answer, catalog, answer);
+	await api.ask(vision);
+	assert.deepEqual(JSON.parse(api.calls[1].body), {
+		model: "model-A", input: [{ role: "user", content: [imagePart(jpeg)] }], store: false, stream: true,
+	});
+	await api.ask({ messages: [
+		user(png, { type: "text", text: "比较" }, webp),
+		{ role: "assistant", parts: [{ type: "text", text: "相同" }] }, ...question.messages,
+	], webSearch: true, tools: [{ type: "web_search", user_location: { city: "private" } }] });
+	assert.deepEqual(JSON.parse(api.calls[3].body), {
+		model: "model-A", store: false, stream: true, tools: [{ type: "web_search" }],
+		input: [
+			{ role: "user", content: [imagePart(png), { type: "input_text", text: "比较" }, imagePart(webp)] },
+			{ role: "assistant", content: "相同" }, { role: "user", content: privateText },
+		],
+	});
+	assert.deepEqual(api.calls.map(call => call.url), ["models", "responses", "models", "responses"].map(path => "https://api.openai.com/v1/" + path));
+});
+
+test("订阅直连：角色、来源、类型或格式无效时整轮拒绝，不发送剩余文本", async () => {
+	const api = setup();
+	for (const invalid of [
+		{ ...png, data: "https://example.com/a.png" }, { ...png, mime: "image/webp" }, { ...png, data: png.data.slice(0, -4) },
+		{ ...jpeg, data: jpeg.data.slice(0, -4) + "!!!!" }, { ...webp, mime: "image/gif" }, { ...png, type: "input_image" },
+		{ type: "image_ref", id: "local" }, { type: "image_url", url: "https://example.com" }, { type: "file" }, { type: "text", text: {} },
+	]) await assert.rejects(api.ask({ messages: [user(...question.messages[0].parts, invalid)] }), /附件/);
+	await assert.rejects(api.ask({ messages: [{ role: "assistant", parts: [jpeg] }, ...question.messages] }), /附件/);
+	await assert.rejects(api.ask({ ...web, webSearch: "true" }), /开关/);
+	assert.equal(api.accesses.length, 0);
+	assert.equal(api.calls.length, 0);
+});
+
+test("订阅直连：按请求挑选显式支持能力的首个型号，拒绝不兼容的指定型号，不猜测工具检索是联网搜索", async () => {
+	const listing = models(textOnly, row("unknown"), { ...row("image"), input_modalities: ["image", "text"] }, { ...row("web"), supports_web_search: true }, capable, { ...capable, slug: "second" });
+	for (const [input, expected] of [[question, "plain"], [vision, "image"], [web, "web"], [both, "both"]]) {
+		const api = setup(listing, answer);
+		assert.equal((await api.ask(input)).model, expected);
+		assert.equal(JSON.parse(api.calls[1].body).model, expected);
+	}
+	const fallback = setup(models(textOnly, { ...row("unknown"), supports_search_tool: false }), answer);
+	assert.equal((await fallback.ask(both)).model, "unknown");
+	for (const [input, expected] of [[vision, /不支持图片/], [web, /关闭联网搜索/], [both, /关闭联网搜索/]]) {
+		for (const [list, model] of [[listing, "plain"], [models(textOnly), "auto"]]) {
+			const api = setup(list);
+			await assert.rejects(api.ask({ ...input, model }), expected);
+			assert.equal(api.calls.length, 1);
+		}
+	}
+});
+
+const citation = (url, title) => ({ type: "url_citation", url, title, start_index: 0, end_index: 2 });
+const annotation = item => ({ type: "response.output_text.annotation.added", annotation: item });
+const searchItem = status => ({ type: "web_search_call", id: "ws_1", status, action: { type: "search", query: privateText } });
+const searchEvent = status => ({ type: "response.web_search_call." + status, item_id: "ws_1" });
+const final = (...items) => ({ type: "response.completed", response: { status: "completed", output: items } });
+const output = (...annotations) => ({ type: "message", content: [{ type: "output_text", text: "答案", annotations }] });
+
+test("订阅直连：搜索由服务端执行，增量及终态引用去重为 Siri 卡片，不泄露搜索词或重复文字", async () => {
+	const source = citation("https://example.com/a", "甲 \n 页");
+	const stream = sse(
+		{ type: "response.output_item.added", item: searchItem("in_progress") },
+		searchEvent("in_progress"), searchEvent("searching"), searchEvent("completed"),
+		{ type: "response.output_item.done", item: searchItem("completed") },
+		delta("重复"), annotation(source),
+		final(searchItem("completed"), output(source, citation("javascript:alert(1)", "bad"), citation("https://example.com/b", "乙"))),
+	);
+	const api = setup(catalog, stream);
+	assert.deepEqual(await api.ask(web), {
+		model: "model-A", text: "答案", toolCalls: [],
+		annotations: [
+			{ type: "url_citation", url_citation: { index: 0, url: source.url, title: "甲 页" } },
+			{ type: "url_citation", url_citation: { index: 1, url: "https://example.com/b", title: "乙" } },
+		],
+	});
+	assert.equal(api.calls.length, 2);
+	for (const event of [
+		annotation(source),
+		{ type: "response.content_part.done", part: output(source).content[0] },
+		{ type: "response.output_item.done", item: output(source) },
+	]) {
+		assert.equal((await setup(catalog, sse(event, delta("回答"), complete)).ask(web)).annotations.length, 1);
+	}
+	assert.equal((await setup(catalog, answer).ask(web)).annotations, undefined);
+});
+
+test("订阅直连：搜索失败、未完成和未开启却返回搜索事件均不采信，能力被拒绝时不降级重发", async () => {
+	for (const stream of [
+		sse(delta("半句"), { type: "response.completed" }),
+		sse(final({ ...output(), status: "incomplete" })),
+		sse(searchEvent("failed"), delta("半句"), complete),
+		sse(searchEvent("searching"), delta("半句"), complete),
+		sse(final(searchItem("in_progress"), output())),
+		sse(final(searchItem("failed"), output())),
+		sse(final({ type: "function_call" }, output())),
+	]) await assert.rejects(setup(catalog, stream).ask(web), err => !err.message.includes("半句"));
+	await assert.rejects(setup(catalog, sse(final(searchItem("completed"), output()))).ask(question));
+	const error = { code: "subscription_sharing_unsupported_capability", message: secret };
+	for (const response of [{ status: 403, body: JSON.stringify({ error }) }, sse({ type: "response.failed", response: { error } })]) {
+		for (const [input, expected] of [[vision, /不支持图片/], [web, /关闭联网搜索/], [both, /关闭联网搜索/]]) {
+			const api = setup(catalog, response);
+			await assert.rejects(api.ask(input), err => expected.test(err.message) && !err.message.includes(secret));
+			assert.equal(api.calls.length, 2);
+		}
+	}
+});
+
+test("订阅直连：续期后重新核对图片与搜索能力；旧令牌、新令牌均不能出现在卡片中", async () => {
+	const unauthorized = { status: 401 };
+	const denied = setup(catalog, unauthorized, models(textOnly));
+	await assert.rejects(denied.ask(both), /关闭联网搜索/);
+	assert.equal(denied.calls.length, 3);
+	for (const item of [
+		citation("https://example.com/", token), citation("https://example.com/", token.replaceAll("-", "%2D")), citation("https://example.com/" + rotated, "标题"),
+		citation("https://example.com/" + token.replaceAll("-", "%2D"), "标题"), citation("https://example.com/?access_token=xyz", "标题"),
+	]) {
+		const api = setup(catalog, unauthorized, models(capable), sse(final(output(item))));
+		await assert.rejects(api.ask(both), err => /异常/.test(err.message) && !err.message.includes(token));
+		assert.equal(api.calls.length, 4);
+		assert.equal(api.calls[3].headers.Authorization, "Bearer " + rotated);
+		assert.deepEqual(JSON.parse(api.calls[3].body), { ...JSON.parse(api.calls[1].body), model: "both" });
+	}
+});

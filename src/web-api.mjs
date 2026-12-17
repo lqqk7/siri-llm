@@ -120,7 +120,8 @@ export function buildView() {
 		}
 	}
 
-	const balance = cfg.ok ? cachedBalance(cfg) : undefined;
+	const balanceSupported = cfg.ok && supportsBalance(cfg);
+	const balance = balanceSupported ? cachedBalance(cfg) : undefined;
 	const test = state.test?.provider === cfg.provider && state.test?.model === cfg.model ? state.test : null;
 	const records = Array.isArray(state.history) ? state.history : [];
 	const finished = records.filter(entry => entry.ok === true && typeof entry.ms === "number");
@@ -156,8 +157,8 @@ export function buildView() {
 			test: test ? describeTest(test) : "",
 			testOk: test ? test.ok : null,
 			balance: balance ?? null,
-			balanceSupported: cfg.ok && supportsBalance(cfg),
-			accountName: describeAccount(cfg, balance),
+			balanceSupported,
+			accountName: cfg.provider === "siwc" && values.EnableAccount === "0" ? "千问原账号" : describeAccount(cfg, balance),
 		},
 	};
 }

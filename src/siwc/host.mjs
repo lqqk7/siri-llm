@@ -1,3 +1,4 @@
+import { forgetSubscriptionHistory } from "../session.mjs";
 import { createAuth } from "./auth.mjs";
 import { createVerifier, random, sha256 } from "./crypto.mjs";
 import { createInference } from "./inference.mjs";
@@ -91,6 +92,7 @@ export function createHost(storage = globalThis.$persistentStore, send = request
 			if (kind === "login") return { ok: true, url: preflight({ accountId }) };
 			if (typeof accountId === "string" && (kind === "select" || kind === "logout")) {
 				const status = kind === "select" ? auth.select(accountId) : await auth.logout(accountId);
+				if (kind === "logout") status.historyCleared = forgetSubscriptionHistory(accountId);
 				return { ok: true, status };
 			}
 		} catch (error) {

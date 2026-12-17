@@ -1,3 +1,6 @@
+import { extractAnnotations } from "../llm.mjs";
+import { validPhoto } from "./photo.mjs";
+
 // https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference
 // 只向官方端点发送此授权的令牌。既不接受自定义地址，也不继承 API 服务商的额外参数。
 const ROOT = "https://api.openai.com/v1";
@@ -17,13 +20,24 @@ function json(text) {
 	}
 }
 
+function unsupported({ images, webSearch } = {}) {
+	if (webSearch) fail(images ? "当前账号或模型不支持识图与联网搜索的组合，请关闭联网搜索后重试。" : "当前账号或模型不支持联网搜索，请关闭联网搜索后重试。");
+	if (images) fail("当前 ChatGPT 账号或模型不支持图片输入。");
+	fail("当前 ChatGPT 订阅不支持这项请求，请检查所选模型。");
+}
+
 // 只解释已知错误码，不将回显的请求体、凭据或服务端诊断交给面板。
-function upstreamError(code, status) {
+function upstreamError(code, status, question) {
 	if (code === "subscription_sharing_usage_limit_exceeded") fail("已达到当前应用或账号的使用限制，请查看 ChatGPT 设置中的用量。");
 	if (code === "subscription_sharing_usage_unavailable") fail("暂时无法核对 ChatGPT 用量，请稍后重试。");
-	if (code === "subscription_sharing_user_not_eligible" || status === 403) fail("当前账号、工作区或区域不允许使用该 ChatGPT 订阅功能。");
-	if (code === "subscription_sharing_unsupported_capability") fail("当前 ChatGPT 订阅不支持这项请求，请检查所选模型。");
+	if (code === "subscription_sharing_user_not_eligible") fail("当前账号、工作区或区域不允许使用该 ChatGPT 订阅功能。");
 	if (code === "subscription_sharing_invalid_user" || status === 401) fail(LOGIN);
+	if (code === "subscription_sharing_unsupported_capability" || code === "unsupported_tool" || code === "unsupported_value") unsupported(question);
+	if ([400, 403, 422].includes(status)) {
+		if (question?.webSearch) fail("ChatGPT 拒绝了此次请求，请检查模型权限或关闭联网搜索后重试。");
+		if (question?.images) fail("ChatGPT 拒绝了带图请求，请检查图片和模型的识图权限。");
+	}
+	if (status === 403) fail("当前账号、工作区或区域不允许使用该 ChatGPT 订阅功能。");
 	if (status === 429) fail("请求过于频繁或用量受限，请稍后查看 ChatGPT 用量。");
 	fail("ChatGPT 请求失败，请稍后重试。");
 }
@@ -37,15 +51,52 @@ function catalog(body) {
 		const { slug, display_name } = row ?? {};
 		if (row?.visibility !== "list" || typeof slug !== "string" || !/^[\w.-][\w.:-]{0,127}$/.test(slug) || seen.has(slug)) continue;
 		seen.add(slug);
-		models.push({ slug, display_name: typeof display_name === "string" && display_name.trim() ? display_name.trim() : slug });
+		// supports_search_tool 指工具检索，不等于联网搜索。缺少能力说明时交给官方接口判断。
+		const images = Array.isArray(row.input_modalities) ? row.input_modalities.includes("image") : undefined;
+		const webSearch = typeof row.supports_web_search === "boolean" ? row.supports_web_search
+			: ["text", "text_and_image"].includes(row.web_search_tool_type) ? true
+			: ["none", "disabled"].includes(row.web_search_tool_type) ? false : undefined;
+		models.push({ slug, display_name: typeof display_name === "string" && display_name.trim() ? display_name.trim() : slug, images, webSearch });
 	}
 	if (!models.length) fail("当前 ChatGPT 账号没有可用的订阅模型。");
 	return models;
 }
 
+function selectModel(models, question) {
+	const candidates = question.model === "auto" ? models : models.filter(row => row.slug === question.model);
+	if (!candidates.length) fail("当前 ChatGPT 账号无法使用所选模型，请重新选择。");
+	const needs = ["images", "webSearch"].filter(key => question[key]);
+	let best, score = -1;
+	for (const row of candidates) {
+		if (needs.some(key => row[key] === false)) continue;
+		const known = needs.filter(key => row[key] === true).length;
+		// 同分时保留账号目录顺序，明确不支持的模型永不尝试。
+		if (known > score) {
+			best = row.slug;
+			score = known;
+		}
+	}
+	if (!best) unsupported(question);
+	return best;
+}
+
 // Surge 在请求结束后一次交付 SSE。只接受完成回合，不能把失败或断流前的分片当成答案。
-function streamText(body) {
+function streamText(body, question) {
 	let completed = false, text = "", finalText = "";
+	const annotations = [], seen = new Set(), pending = new Set();
+	const cite = annotation => {
+		if (!question.webSearch || annotation?.type !== "url_citation") return;
+		extractAnnotations({ type: "response.output_text.annotation.added", annotation }, annotations, seen);
+	};
+	const citePart = part => {
+		if (part?.type === "output_text" && Array.isArray(part.annotations)) part.annotations.forEach(cite);
+	};
+	const search = (id, status) => {
+		if (!question.webSearch) fail(INVALID);
+		if (status === "completed") pending.delete(id);
+		else if (status === "in_progress" || status === "searching") pending.add(id);
+		else fail("ChatGPT 联网搜索未完成，请重试或关闭联网搜索。");
+	};
 	for (const frame of body.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n\n")) {
 		let name = "";
 		const parts = [];
@@ -63,27 +114,40 @@ function streamText(body) {
 		const type = event?.type;
 		if (completed || typeof type !== "string" || (!type.startsWith("response.") && type !== "error") || (name && name !== "message" && name !== type)) fail(INVALID);
 		if (type === "error" || type === "response.failed" || event.error || event.response?.error) {
-			upstreamError(event.response?.error?.code ?? event.error?.code ?? event.code);
+			upstreamError(event.response?.error?.code ?? event.error?.code ?? event.code, undefined, question);
 		}
 		if (type === "response.cancelled" || type === "response.incomplete") fail("ChatGPT 未完成回答，请缩短问题后重试。");
+		if (type.startsWith("response.web_search_call.")) search(event.item_id, type.split(".").pop());
 		if (type === "response.output_item.added" || type === "response.output_item.done") {
-			if (!["reasoning", "message"].includes(event.item?.type)) fail(INVALID);
+			const item = event.item;
+			const done = type === "response.output_item.done";
+			if (item?.type === "web_search_call") search(item.id, item.status ?? (done ? "completed" : "in_progress"));
+			else if (!["reasoning", "message"].includes(item?.type)) fail(INVALID);
+			if (done && item.status !== undefined && item.status !== "completed") fail(INVALID);
+			if (done && item.type === "message" && item.phase !== "commentary" && Array.isArray(item.content)) item.content.forEach(citePart);
 		}
+		if (type === "response.output_text.annotation.added") cite(event.annotation);
+		if (type === "response.content_part.done") citePart(event.part);
 		if (type === "response.output_text.delta") {
 			if (typeof event.delta !== "string") fail(INVALID);
 			text += event.delta;
 		}
 		if (type === "response.completed") {
 			const response = event.response;
-			if (response?.status !== undefined && response.status !== "completed") fail(INVALID);
+			if (!response || typeof response !== "object" || Array.isArray(response) || (response.status !== undefined && response.status !== "completed")) fail(INVALID);
 			completed = true;
-			if (response?.output === undefined) continue;
+			if (response.output === undefined) continue;
 			if (!Array.isArray(response.output)) fail(INVALID);
 			for (const item of response.output) {
+				if (item?.type === "web_search_call") {
+					search(item.id, item.status ?? "completed");
+					continue;
+				}
 				if (item?.type === "reasoning" || (item?.type === "message" && item.phase === "commentary")) continue;
-				if (item?.type !== "message" || !Array.isArray(item.content)) fail(INVALID);
+				if (item?.type !== "message" || (item.status !== undefined && item.status !== "completed") || !Array.isArray(item.content)) fail(INVALID);
 				for (const part of item.content) {
 					if (part?.type !== "output_text" || typeof part.text !== "string") fail(INVALID);
+					citePart(part);
 					finalText += part.text;
 				}
 			}
@@ -92,21 +156,42 @@ function streamText(body) {
 		}
 	}
 	if (!completed) fail("ChatGPT 连接中断，未收到完成事件。");
+	if (pending.size) fail("ChatGPT 联网搜索未完成，请重试或关闭联网搜索。");
 	if (!text.trim()) fail("ChatGPT 没有返回文字。");
-	return text;
+	return { text, ...(annotations.length && { annotations }) };
 }
 
-function textInput(messages) {
-	if (!Array.isArray(messages) || messages.at(-1)?.role !== "user") fail("缺少要提交的文字。");
+function messageInput(messages) {
+	if (!Array.isArray(messages) || messages.at(-1)?.role !== "user") fail("缺少要提交的问题。");
 	return messages.map(message => {
 		const { role, parts } = message ?? {};
-		if (!["user", "assistant"].includes(role) || !Array.isArray(parts) || parts.some(p => p?.type !== "text" || typeof p.text !== "string")) {
-			fail("ChatGPT 订阅直连当前仅支持文字对话。");
+		if (!["user", "assistant"].includes(role) || !Array.isArray(parts)) fail("对话消息格式有误。");
+		const mixed = parts.some(part => part?.type === "image");
+		const content = parts.map(part => {
+			if (part?.type === "text" && typeof part.text === "string") return mixed ? { type: "input_text", text: part.text } : part.text;
+			if (role !== "user" || part?.type !== "image" || !validPhoto(part)) fail("附件无效，仅支持用户提供的 JPEG、PNG 或 WebP 图片。");
+			return { type: "input_image", image_url: `data:${part.mime};base64,${part.data}`, detail: "auto" };
+		});
+		if (!mixed) {
+			const text = content.join("\n");
+			if (!text.trim()) fail("对话中存在空消息。");
+			return { role, content: text };
 		}
-		const content = parts.map(p => p.text).join("\n");
-		if (!content.trim()) fail("对话中存在空消息。");
 		return { role, content };
 	});
+}
+
+// 错误代理可能回显旧令牌或新令牌，引用网址还可能经过百分号编码。
+function checkAnswer(reply, tokens) {
+	const containsToken = value => tokens.some(token => value.includes(token));
+	if (containsToken(reply.text)) fail("ChatGPT 返回内容异常。");
+	for (const { url_citation: { title, url } } of reply.annotations ?? []) {
+		for (const value of [title, url]) {
+			// OAuth 令牌为 ASCII。标题包含普通百分号时也能检查其余编码片段。
+			const decoded = value.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+			if (containsToken(value) || containsToken(decoded) || /[?&#]access_token=/i.test(decoded)) fail("ChatGPT 返回内容异常。");
+		}
+	}
 }
 
 /** 每次操作绑定同一账号和令牌。401 只重授权一次，再用新令牌重新获取目录。 */
@@ -120,6 +205,7 @@ export function createInference({ auth, request }) {
 			if (!(remaining > 0)) fail("ChatGPT 请求超时。");
 			return remaining;
 		};
+		const tokens = [];
 		let token;
 		for (let attempt = 0; attempt < 2; attempt++) {
 			check();
@@ -131,6 +217,7 @@ export function createInference({ auth, request }) {
 				fail(LOGIN);
 			}
 			if (typeof token !== "string" || !token || /\s/.test(token)) fail(LOGIN);
+			tokens.push(token);
 			const send = async (path, body) => {
 				const headers = { Authorization: "Bearer " + token, Accept: body ? "text/event-stream" : "application/json" };
 				if (body) headers["Content-Type"] = "application/json";
@@ -146,20 +233,20 @@ export function createInference({ auth, request }) {
 				}
 				check();
 				if (response?.status === 401 && !attempt) throw EXPIRED;
-				if (response?.status !== 200) upstreamError(json(response?.body)?.error?.code, response?.status);
+				if (response?.status !== 200) upstreamError(json(response?.body)?.error?.code, response?.status, body ? question : undefined);
 				if (typeof response.body !== "string") fail("ChatGPT 返回内容异常。");
 				return response.body;
 			};
 			try {
 				const models = catalog(await send("/models"));
-				if (models.some(row => row.slug.includes(token) || row.display_name.includes(token))) fail("ChatGPT 模型列表异常。");
-				if (!question) return models;
-				const model = question.model === "auto" ? models[0].slug : question.model;
-				if (!models.some(row => row.slug === model)) fail("当前 ChatGPT 账号无法使用所选模型，请重新选择。");
+				if (models.some(row => tokens.some(value => row.slug.includes(value) || row.display_name.includes(value)))) fail("ChatGPT 模型列表异常。");
+				if (!question) return models.map(({ slug, display_name }) => ({ slug, display_name }));
+				const model = selectModel(models, question);
 				const body = { model, input: question.input, ...(question.system && { instructions: question.system }), store: false, stream: true };
-				const text = streamText(await send("/responses", body));
-				if (text.includes(token)) fail("ChatGPT 返回内容异常。");
-				return { text, toolCalls: [], model };
+				if (question.webSearch) body.tools = [{ type: "web_search" }];
+				const reply = streamText(await send("/responses", body), question);
+				checkAnswer(reply, tokens);
+				return { ...reply, toolCalls: [], model };
 			} catch (error) {
 				if (error !== EXPIRED) throw error;
 			}
@@ -169,9 +256,11 @@ export function createInference({ auth, request }) {
 
 	return {
 		listModels: ({ timeout = 15 } = {}) => execute(timeout),
-		async ask({ model = "auto", system = "", messages, timeout = 60 }) {
+		async ask({ model = "auto", system = "", messages, timeout = 60, webSearch = false }) {
 			if (typeof system !== "string") fail("系统提示词格式异常。");
-			return execute(timeout, { model, system, input: textInput(messages) });
+			if (typeof webSearch !== "boolean") fail("联网搜索开关格式异常。");
+			const input = messageInput(messages);
+			return execute(timeout, { model, system, input, images: input.some(item => Array.isArray(item.content)), webSearch });
 		},
 	};
 }

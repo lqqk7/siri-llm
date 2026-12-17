@@ -519,8 +519,11 @@ export async function callModel(cfg, messages, { maxTokens, timeout = cfg.timeou
 	const clock = isSubscription(cfg.provider) ? "未提供设备日期、时间和时区。若回答需要当地时间，请先询问用户所在城市。" : describeNow(now);
 	if (cfg.provider === "siwc") {
 		if (!cfg.accountId || phonePlan?.status().activeId !== cfg.accountId) throw new UpstreamError("ChatGPT 账号已切换或退出，请重新提问。");
-		if (tools?.length || serverTools?.length || messages.some(message => message.parts.some(part => part.type !== "text"))) throw new UpstreamError("ChatGPT 本机订阅只支持文字，不支持工具和附件。");
-		return phonePlan.ask({ model: cfg.model, system: `${system}\n\n${clock}`, messages, timeout });
+		// 只传开关，绝不转发调用方提供的工具定义、搜索位置或额外请求头。
+		const webSearch = Boolean(serverTools?.length);
+		if (tools?.length || (webSearch && (!cfg.serverTools?.length || serverTools.length !== 1 || serverTools[0]?.type !== "web_search"))) throw new UpstreamError("本机订阅只允许已开启的联网搜索工具。");
+		if (messages.some(m => m.parts.some(p => p.type !== "text" && (m.role !== "user" || p.type !== "image" || !p.data || !p.mime)))) throw new UpstreamError("附件无效，请使用 JPEG、PNG 或静态 WebP 图片。");
+		return phonePlan.ask({ model: cfg.model, system: `${system}\n\n${clock}`, messages, timeout, webSearch });
 	}
 	const request = buildRequest(cfg, `${system}\n\n${clock}`, messages, { ...(maxTokens !== undefined && { maxTokens }), tools, serverTools });
 	let response;

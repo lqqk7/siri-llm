@@ -4,7 +4,7 @@ import { PROVIDERS } from "../providers.mjs";
 export let phonePlan;
 export function registerPhonePlan(plan) {
 	phonePlan = plan;
-	PROVIDERS.siwc = { label: "ChatGPT 订阅 · 本机", arg: "Siwc", format: "siwc", model: "auto", vision: false, site: "https://chatgpt.com" };
+	PROVIDERS.siwc = { label: "ChatGPT 订阅 · 本机", arg: "Siwc", format: "siwc", model: "auto", vision: true, site: "https://chatgpt.com" };
 }
 
 export const isSubscription = name => name === "siwc" || name === "codex";
