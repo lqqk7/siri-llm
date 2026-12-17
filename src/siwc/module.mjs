@@ -1,7 +1,7 @@
 import { renderModule } from "../module.mjs";
 import { CALLBACK_PATTERN, LOCAL_PATTERN } from "./host.mjs";
 
-export const VERSION = "1.9.0-beta.3";
+export const VERSION = "1.9.0-beta.4";
 export const FILE = "SiriLLM.siwc.js";
 
 export function modules(scriptBase = "") {
@@ -16,10 +16,11 @@ export function modules(scriptBase = "") {
 		"#!desc = 用 Safari 打开 http://127.0.0.1:6152/siri-llm/ 进行 ChatGPT 登录和单次测试。无需解密。不会接管 Siri。请关闭局域网代理共享。",
 		"#!version = " + VERSION, "#!category = 测试", "", "[Script]", hooks, "",
 	].join("\n");
-	const full = renderModule({ version: VERSION, date: "2026-12-17 23:00:18", scriptBase: base })
+	const full = renderModule({ version: VERSION, date: "2026-12-17 23:06:00", scriptBase: base })
 		.replace(/^#!name = .*/m, "#!name = Siri 大模型 · 本机订阅测试")
 		.replace(/^#!desc = /m, "#!desc = 本机订阅支持识图、带图追问、按需搜索和自定义账号名。先停用其他版本。登录入口 http://127.0.0.1:6152/siri-llm/ 。Siri 接管需要原项目的 HTTPS 解密。\\n")
-		.replace("├ codex: ChatGPT", "├ siwc: ChatGPT 订阅（在本机设置面板登录）\\n    ├ codex: ChatGPT")
+		.replace("├ codex: ChatGPT 订阅（请在设置面板配对 Mac）", "├ siwc: ChatGPT 订阅（在本机设置面板登录）")
+		.replaceAll("订阅配对密钥只在本机面板填写。", "")
 		.replace("显示「模型名 · 余额」（默认）", "显示自定名称（本机订阅默认显示服务商）")
 		.replace("目前只有 DeepSeek 能查余额。", "本机订阅可用 {account} 显示脱敏账号别名。只有 DeepSeek 能查余额。")
 		.replace("Siri 对话和视觉智能先上网搜索再回答并附来源卡片", "允许 Siri 和视觉智能按需联网，有引用时显示来源。订阅权限以模型和账号为准")

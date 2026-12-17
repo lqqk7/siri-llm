@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { surge } from "./surge-global.mjs";
-import { readSettings } from "../src/settings.mjs";
+import { readSettings, saveSettings } from "../src/settings.mjs";
 import { registerPhonePlan } from "../src/siwc/runtime.mjs";
 import { buildView, handleApi } from "../src/web-api.mjs";
 import { openPanel } from "./panel-harness.mjs";
@@ -10,6 +10,7 @@ test("仅注册本机宿主后显示订阅入口，刷新不丢草稿，测试�
 	const before = buildView();
 	assert.ok(!("phonePlan" in before));
 	assert.ok(!before.providers.some(p => p.id === "siwc"));
+	assert.ok(before.providers.some(p => p.id === "codex"), "独立的普通版仍支持配对");
 
 	let status = { activeId: null, accounts: [] };
 	const calls = [];
@@ -22,7 +23,9 @@ test("仅注册本机宿主后显示订阅入口，刷新不丢草稿，测试�
 		},
 	});
 	const panel = await openPanel({ args: { Provider: "openai", OpenAIKey: "unused-secret", ImageProvider: "openai", WebSearch: "1" } });
-	assert.match(buildView().providers.find(p => p.id === "codex").label, /Mac/);
+	assert.ok(!buildView().providers.some(p => p.id === "codex"));
+	const names = panel.select("对话模型", "服务商").children.map(option => option.textContent);
+	assert.deepEqual(names.filter(name => name.includes("ChatGPT")), ["ChatGPT", "ChatGPT 订阅 · 本机"]);
 	panel.choose(panel.select("对话模型", "服务商"), "siwc");
 	assert.deepEqual(panel.labels("对话模型"), ["服务商", "当前账号", "订阅状态", "模型"]);
 	assert.ok(!panel.titles().includes("绘图"));
@@ -79,6 +82,30 @@ test("仅注册本机宿主后显示订阅入口，刷新不丢草稿，测试�
 	assert.ok(!panel.dump().includes("unused-secret"));
 	panel.choose(panel.select("对话模型", "服务商"), "openai");
 	assert.ok(panel.titles().includes("绘图"));
+	assert.equal(surge.calls.length, 0);
+});
+
+test("本机订阅版不显示或使用旧配对信息，旧配置等待重选，普通版的原数据不被删除", async () => {
+	const legacy = { Provider: "CODEX", CodexURL: "https://old-mac.local/v1", CodexModel: "auto", CodexKey: "p".repeat(43) };
+	registerPhonePlan({ status: () => ({ activeId: "a", accounts: [{ id: "a", signedIn: true, enabled: true }] }) });
+	const panel = await openPanel({ seed: () => saveSettings({ set: legacy }) });
+	const state = buildView();
+	assert.equal(state.config.ok, false);
+	assert.match(state.config.error, /重新选择/);
+	assert.doesNotMatch(JSON.stringify(state), /old-mac|CodexURL|CodexKey|CodexModel|Mac 桥接|pppp/);
+	assert.ok(!panel.select("对话模型", "服务商").children.some(o => /codex|Mac 桥接/i.test(o.textContent)));
+	assert.match(panel.value("对话模型", "服务商"), /重选/);
+	assert.deepEqual(readSettings(), legacy);
+	for (const set of [{ Provider: "codex" }, { CodexURL: legacy.CodexURL }, { CodexKey: legacy.CodexKey }, { CodexModel: "auto" }]) {
+		await assert.rejects(handleApi("save", JSON.stringify({ set })));
+	}
+	assert.equal((await handleApi("test")).ok, false);
+	assert.equal((await handleApi("models")).ok, false);
+	panel.choose(panel.select("对话模型", "服务商"), "siwc");
+	panel.button("保存").click();
+	await panel.settle();
+	assert.equal(buildView().config.ok, true);
+	assert.deepEqual(readSettings(), { ...legacy, Provider: "siwc" });
 	assert.equal(surge.calls.length, 0);
 });
 
@@ -194,10 +221,6 @@ test("本机订阅按需联网和识图，账号名预览随模板、固定名�
 	await panel.settle();
 	assert.equal(panel.heroValue("设置页账号名"), "我的助手");
 	assert.ok(panel.isOn("联网搜索"));
-	panel.choose(panel.select("对话模型", "服务商"), "codex");
-	assert.ok(!panel.titles().includes("联网搜索"));
-	assert.match(panel.activeNote("视觉智能")[0], /不上传照片/);
-	assert.match(panel.activeNote("Siri 对话")[0], /文字问题/);
-	assert.match(panel.expand("视觉智能提示词").textContent, /仅处理文字/);
+	assert.doesNotMatch(panel.dump(), /Mac 桥接|Mac 地址|配对密钥/);
 	assert.equal(surge.calls.length, 0);
 });

@@ -136,6 +136,8 @@ test("免证书模块只匹配本机面板及自己的 6152 回调，两个模�
 		assert.ok(!matches.some(p => p.test(url)));
 	}
 	assert.doesNotMatch(full.split("[MITM]")[1], /openai|chatgpt/);
+	assert.match(full, /siwc: ChatGPT 订阅/);
+	assert.doesNotMatch(full, /codex:|配对 Mac|订阅配对密钥/);
 	assert.equal(full.match(/script-path=/g).length, 7);
 	const paths = Array.from((login + full).matchAll(/script-path=([^,\n]+)/g), m => m[1]);
 	assert.deepEqual([...new Set(paths)], ["https://example.org/rev/dist/" + FILE]);
@@ -195,6 +197,8 @@ test("打包后的面板完成选模、保存、账号名返回及重新读取�
 			return { status: result.status, json: async () => JSON.parse(result.body) };
 		},
 	});
+	const names = panel.select("对话模型", "服务商").children.map(item => item.textContent);
+	assert.deepEqual(names.filter(name => name.includes("ChatGPT")), ["ChatGPT", "ChatGPT 订阅 · 本机"]);
 	panel.cardButton("对话模型", "选择").click();
 	await panel.settle();
 	assert.deepEqual(panel.sheetItems(), ["自动", "Test · test-model", "Second · second-model"]);

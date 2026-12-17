@@ -143,7 +143,7 @@ export function client(boot) {
 	const providers = read => [...view.providers, ...idsOf(read).map(id => customItem(id, read))];
 	/** Provider 还指着一份已经删掉的自定义服务商 */
 	const missingItem = raw => ({ id: raw, label: "已删除的服务商", arg: "Missing_", model: "", missing: true, image: null });
-	const pickProvider = (read, name) => providers(read).find(item => item.id === read(name)) || (read(name).startsWith("custom:") ? missingItem(read(name)) : null);
+	const pickProvider = (read, name) => providers(read).find(item => item.id === read(name)) || (read(name).startsWith("custom:") || (name === "Provider" && !read(name)) ? missingItem(read(name)) : null);
 	const provider = () => pickProvider(val, "Provider") || view.providers[0];
 	// 仅本机订阅版需要账号和选模界面。源码预览没有编译标志，仍按宿主是否注册判断。
 	const phone = () => provider().id === "siwc";
@@ -502,7 +502,7 @@ export function client(boot) {
 	const providerOptions = (name, first) => {
 		const raw = val(name);
 		const options = [...first, ...providers(val).filter(entry => name !== "ImageProvider" || entry.image).map(entry => ({ value: entry.id, label: entry.label }))];
-		if (raw.startsWith("custom:") && !options.some(option => option.value === raw)) options.push({ value: raw, label: "（已删除，请重选）" });
+		if ((raw.startsWith("custom:") || (name === "Provider" && !raw)) && !options.some(option => option.value === raw)) options.push({ value: raw, label: "（已删除，请重选）" });
 		return options;
 	};
 
@@ -622,7 +622,7 @@ export function client(boot) {
 			));
 			return group("对话模型", rows, "登录后点「刷新状态」。可保留「自动」，或选择当前账号的模型并点「保存」。订阅授权按需自动续期。支持文字、识图和带图追问，图片会发给 ChatGPT。");
 		}
-		if (item.id === "codex") {
+		if (globalThis.__SIRI_LLM_SIWC__ !== true && item.id === "codex") {
 			rows.push(textRow({ title: "Mac 地址", name: "CodexURL", placeholder: "http://127.0.0.1:8765/v1" }));
 			rows.push(secretRow("配对密钥", item), clearKeyRow(item, "model"));
 			rows.push(row(label("模型"), grow(h("span", { class: "value" }, item.model)), linkButton("选择", () => pickModel("chat"))));

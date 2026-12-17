@@ -236,6 +236,7 @@ function resolveBuiltin(name, text) {
 export function resolveConfig(args) {
 	const text = key => args[key] ?? "";
 	const name = resolveProviderName(text("Provider") || DEFAULT_PROVIDER);
+	if (globalThis.__SIRI_LLM_SIWC__ !== false && phonePlan && text("Provider").trim().toLowerCase() === "codex") return { ok: false, error: "原服务商已移除，请在模型设置中重新选择服务商并保存。" };
 	if (!name) return { ok: false, error: `Provider 填得不对（${text("Provider")}）。可以填：${Object.keys(PROVIDERS).join("、")}` };
 
 	const customId = parseProviderId(name);

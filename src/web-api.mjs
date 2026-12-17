@@ -61,7 +61,7 @@ const SECRET_NAMES = new Set(Object.values(PROVIDERS).map(({ arg }) => `${arg}Ke
  * @returns {{id:string,label:string,arg:string,format:string,model:string,relay:boolean,balance:boolean,image:{model:string}|null}[]} 服务商
  */
 const describeProviders = () =>
-	Object.entries(PROVIDERS).map(([id, { label, arg, format, model, image }]) => ({ id, label: phonePlan && id === "codex" ? label + " · Mac 桥接" : label, arg, format, model, relay: id === "relay", balance: supportsBalance({ provider: id }), image: image ? { model: image.model } : null }));
+	Object.entries(PROVIDERS).map(([id, { label, arg, format, model, image }]) => ({ id, label, arg, format, model, relay: id === "relay", balance: supportsBalance({ provider: id }), image: image ? { model: image.model } : null }));
 
 /**
  * 把配置的结果整理成给前端看的一小段（不含密钥）。
@@ -91,13 +91,15 @@ export function buildView() {
 	const values = {};
 	const secrets = {};
 	const phoneStatus = phonePlan?.status();
-	const saved = Object.keys(readSettings()).filter(name => !name.startsWith(phoneModelKey()));
+	const hidden = name => phonePlan && Object.hasOwn(CODEX_DEFAULTS, name);
+	const saved = Object.keys(readSettings()).filter(name => !name.startsWith(phoneModelKey()) && !hidden(name));
 	if (phoneStatus) {
 		const selected = phoneStatus.activeId && args[phoneModelKey(phoneStatus.activeId)];
 		values.SiwcModel = selected || "auto";
 		if (selected) saved.push("SiwcModel");
 	}
 	for (const [name, value] of Object.entries(DEFAULTS)) {
+		if (hidden(name)) continue;
 		if (SECRET_NAMES.has(name)) {
 			const key = (args[name] ?? "").replace(/^Bearer\s+/i, "");
 			// 只给前端「有没有填」和遮住的样子；太短的密钥连遮住的样子也不给
@@ -108,6 +110,7 @@ export function buildView() {
 	}
 	// 别名和大小写规范成面板里下拉选项的写法
 	values.Provider = resolveProviderName(args.Provider || DEFAULT_PROVIDER) ?? values.Provider;
+	if (phonePlan && values.Provider.trim().toLowerCase() === "codex") values.Provider = "";
 	values.ImageProvider = resolveProviderName(args.ImageProvider ?? "") ?? values.ImageProvider;
 	const format = String(values.RelayFormat ?? "").toLowerCase();
 	values.RelayFormat = format === "claude" ? "anthropic" : format || "openai";

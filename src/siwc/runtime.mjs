@@ -4,6 +4,8 @@ import { PROVIDERS } from "../providers.mjs";
 export let phonePlan;
 export function registerPhonePlan(plan) {
 	phonePlan = plan;
+	// 只在本机订阅入口替换桥接服务商，独立的普通版保留原来的注册表。
+	delete PROVIDERS.codex;
 	PROVIDERS.siwc = { label: "ChatGPT 订阅 · 本机", arg: "Siwc", format: "siwc", model: "auto", vision: true, site: "https://chatgpt.com" };
 }
 

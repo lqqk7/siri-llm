@@ -2,9 +2,9 @@
 
 这个测试版把 OpenAI 的[开源应用登录流程](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)放进 Surge 脚本。iPhone 独立登录，直接请求 OpenAI，不用开启 Mac，也不用部署中转服务器。账号资格和用量以 OpenAI 授权页为准。
 
-## 从旧版升级到 1.9.0-beta.3
+## 从旧版升级到 1.9.0-beta.4
 
-本版支持按 ChatGPT 账号选择模型，保留「自动」，并在概览中显示千问账号接口的取名状态。联网搜索逻辑与 beta.2 相同。
+本机订阅版已移除 Mac 桥接选项。原先选用本机订阅或 API 的用户无需更换服务商。如果旧设置曾选用桥接，请在「模型 → 对话模型 → 服务商」重新选择并保存。升级不会删除旧配对信息，也不会把请求自动改发到其他服务商。
 
 已经用过本机版的用户只需更新[完整测试模块](https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/Siri.LLM.SurgeLogin.sgmodule)。使用同一个测试地址安装的，在 Surge 中更新模块即可。旧版来自主分支时，请先停用旧版，再安装测试版。两个版本只启用一个。保留已设置好的 HTTPS 解密和证书，核对「设置 → 千问 → 反馈与申诉 → 设置 → 关于」中的版本号。
 
@@ -24,7 +24,7 @@
 
 1. 停用「本机登录测试」和其他版本的 Siri 大模型模块，再安装[完整测试版](https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/Siri.LLM.SurgeLogin.sgmodule)。同一版本的两个模块固定使用同一个脚本路径，以便复用本机登录。
 2. 完整版沿用原项目的千问接管机制，要求 iOS 已配置千问，且用户愿意在该设备开启 Surge 的 HTTPS 解密并信任本人的证书。如果使用 iCloud 共享配置，请先切换到 iPhone 独立的本地配置副本，避免把证书私钥写进共享文件。启用前检查现有的解密域名和其他模块。完整模块只追加原版的千问、图片及本地面板主机。无需解密 ChatGPT 或 OpenAI。若不希望信任证书，可停在第一步。参见 [Surge 解密说明](https://manual.nssurge.com/http/mitm.html)和 [Apple 证书信任设置](https://support.apple.com/zh-cn/102390)。
-3. 打开 iOS「设置 → 千问 → 反馈与申诉 → 模型」。选择「ChatGPT 订阅 · 本机」，按需点「登录或管理 ChatGPT」。回到原页面后点「刷新状态」，确认授权后保存。保留的「ChatGPT」对应 API，「ChatGPT 订阅 · Mac 桥接」沿用原有 Mac 登录。
+3. 打开 iOS「设置 → 千问 → 反馈与申诉 → 模型」。选择「ChatGPT 订阅 · 本机」，按需点「登录或管理 ChatGPT」。回到原页面后点「刷新状态」，确认授权后保存。「ChatGPT」对应 OpenAI API。
 4. 用 Siri 提一个简短的通用文字问题，再追问一句。核对 Surge 面板显示的服务商、最近一次请求结果以及实际回复。仅登录网页显示 OK 还没有验证 Siri 接管。
 
 ## 选择模型
@@ -61,7 +61,7 @@
 - 本机订阅使用[可用模型目录](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)选择支持当前输入和工具的模型。支持文字、图文、纯图片、追问和写作工具撰写。图片输入只接收内嵌 JPEG、PNG 或静态 WebP，脚本不会下载外部图片。沿用 4 MiB 的 Siri 请求体上限，包括编码后的图片和文字。
 - 识图时图片内容会发送给 OpenAI，图片可能含有元数据。脚本不会自动添加手机的时间、时区或位置。为支持追问，脚本沿用本机临时会话存储，按账号与会话区分。超过一小时没有继续的会话不再读取，后续写入时淘汰。最多保留 6 个会话，每段最多 24 条消息，所有照片合计最多约 240 万个 Base64 字符。较旧或过大的图片可能只保留文字提示。确认退出时会尝试清除该账号的临时图文记录。
 - 联网搜索默认关闭，升级保留已有开关。开启时，Siri 对话和视觉智能按需使用 OpenAI 官方搜索工具，返回网址引用时显示来源卡片。并非每次回答都会搜索。模型或账号不支持时，请按提示关闭搜索再试。服务端请求使用 `store: false` 和 `stream: true`。按 [OpenAI 订阅接口限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)，该通道不能生成图片。需要绘图时仍可手动切换原 API 服务商，费用按所选服务商计算。
-- 原 API、其他服务商和 Mac 桥接仍可手动选择。订阅失效时不会自动改用收费 API。明确关闭接管的功能会按原项目逻辑交给千问。关闭模块、脚本或解密也会停止相应的接管。
+- 原 API 和其他服务商仍可手动选择。订阅失效时不会自动改用收费 API。明确关闭接管的功能会按原项目逻辑交给千问。关闭模块、脚本或解密也会停止相应的接管。
 - 授权码通过本机回调交给脚本，用 PKCE 换取凭据，并核验 OpenAI 签名、签发方、受众、有效期和登录随机数。账号令牌保存在 [Surge 的脚本路径存储](https://manual.nssurge.com/scripting/api.html)中，不写到配置文件、浏览器存储或仓库。此存储没有系统钥匙串的保护承诺。只使用可信的脚本和模块，保持设备受保护。
 - 使用时会在访问令牌即将过期时自动续期，成功后替换整组授权。不会定时唤醒，也不会自动续费。按 [OpenAI 当前令牌说明](https://developers.openai.com/siwc/token-sharing-open-source/token-reference)，访问令牌有效期为一小时，刷新令牌每次成功轮换后重新获得 30 天有效期。长时间未使用、撤销或刷新令牌失效时，需要重新登录。刷新采用短期租约并在写入前复核，Surge 不提供跨实例原子锁，建议避免多设备或多个模块同时使用同一授权。
 - 验证真实续期时，首次授权后至少间隔 65 分钟，再用同一设备点一次问答测试。无需更改系统时间或导出令牌。再次测试成功且没有重新登录，才可记录为实际续期验证。

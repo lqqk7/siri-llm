@@ -1,4 +1,4 @@
-import { CODEX_KEY_ERROR, CODEX_URL_ERROR, normalizeCodexURL, validPairingKey } from "./codex.mjs";
+import { CODEX_DEFAULTS, CODEX_KEY_ERROR, CODEX_URL_ERROR, normalizeCodexURL, validPairingKey } from "./codex.mjs";
 import { IMAGE_PROVIDERS, TIMEOUT, normalizeRelayURL } from "./config.mjs";
 import { FORMATS, MAX_CUSTOM, TOKEN_FIELDS, VISION_MODES, isCustomId, parseBody, parseCustomName, parseHeaders, parseProviderId } from "./custom.mjs";
 import { FEATURES } from "./features.mjs";
@@ -221,6 +221,7 @@ const CUSTOM_RULES = {
  * @returns {((raw: string) => {value:string}|{error:string})|undefined} 规则；不认识的设置项返回 undefined
  */
 function ruleOf(name) {
+	if (PROVIDERS.siwc && Object.hasOwn(CODEX_DEFAULTS, name)) return undefined;
 	if (name === "SiwcModel" && PROVIDERS.siwc) return raw => /^[\w.-][\w.:-]{0,127}$/.test(raw) ? ok(raw) : fail("请从本机订阅列表选择模型。");
 	if (Object.hasOwn(RULES, name)) return RULES[name];
 	const custom = parseCustomName(name);
