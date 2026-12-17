@@ -15,6 +15,7 @@ import { describeEntry, describeTest } from "./panel.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS, resolveProviderName } from "./providers.mjs";
 import { clearSettings, loadArgs, readSettings, saveSettings } from "./settings.mjs";
 import { isSettingName, normalizeValues } from "./settings-rules.mjs";
+import { phonePlan } from "./siwc/runtime.mjs";
 import { readState, recordTest, resetStats } from "./state.mjs";
 import { testModel } from "./test-model.mjs";
 import { THINKING_CATALOG } from "./thinking.mjs";
@@ -60,7 +61,7 @@ const SECRET_NAMES = new Set(Object.values(PROVIDERS).map(({ arg }) => `${arg}Ke
  * @returns {{id:string,label:string,arg:string,format:string,model:string,relay:boolean,balance:boolean,image:{model:string}|null}[]} 服务商
  */
 const describeProviders = () =>
-	Object.entries(PROVIDERS).map(([id, { label, arg, format, model, image }]) => ({ id, label, arg, format, model, relay: id === "relay", balance: supportsBalance({ provider: id }), image: image ? { model: image.model } : null }));
+	Object.entries(PROVIDERS).map(([id, { label, arg, format, model, image }]) => ({ id, label: phonePlan && id === "codex" ? label + " · Mac 桥接" : label, arg, format, model, relay: id === "relay", balance: supportsBalance({ provider: id }), image: image ? { model: image.model } : null }));
 
 /**
  * 把配置的结果整理成给前端看的一小段（不含密钥）。
@@ -139,6 +140,7 @@ export function buildView() {
 		secrets,
 		saved: Object.keys(readSettings()),
 		providers: describeProviders(),
+		...(phonePlan && { phonePlan: phonePlan.status() }),
 		builtin: { plain: defaultSystemPrompt(false), draw: defaultSystemPrompt(true), compose: DEFAULT_COMPOSE_PROMPT, vision: DEFAULT_VISION_PROMPT },
 		limits: { timeout: TIMEOUT, custom: MAX_CUSTOM },
 		defaults: { userAgent: USER_AGENT },
@@ -211,6 +213,10 @@ function save({ set = {}, remove = [] }) {
 	const { values, errors } = normalizeValues(set);
 	if (errors.length > 0) throw new ApiError(errors.map(item => item.error).join("\n"));
 	if (!Array.isArray(remove) || remove.some(name => !isSettingName(name))) throw new ApiError("要恢复的设置项不对。");
+	if (values.Provider === "siwc" && !remove.includes("Provider")) {
+		const status = phonePlan?.status();
+		if (!status?.accounts.some(account => account.id === status.activeId && account.enabled)) throw new ApiError("请先登录 ChatGPT 并授权本机使用订阅额度。");
+	}
 	checkPairing(readSettings(), values, remove);
 	saveSettings({ set: values, remove });
 	return buildView();
@@ -247,6 +253,7 @@ async function models({ values, target }) {
 	} else {
 		source = resolveConfig(args);
 		if (!source.ok) return { ok: false, error: plain(source.error) };
+		if (source.provider === "siwc") return { ok: true, models: ["auto"], hidden: [] };
 	}
 	try {
 		const { models: all, meta } = await listModelsWithMeta(source, { timeout: WAIT.models });

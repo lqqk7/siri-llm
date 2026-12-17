@@ -3,6 +3,7 @@ import { fetch, wait } from "./deps.mjs";
 import { headerOf } from "./headers.mjs";
 import { log } from "./log.mjs";
 import { describeNow } from "./now.mjs";
+import { isSubscription, phonePlan } from "./siwc/runtime.mjs";
 import { DEFAULT_AZURE_VERSION } from "./urls.mjs";
 
 export const ANTHROPIC_VERSION = "2023-06-01";
@@ -515,7 +516,12 @@ export function stripThinking(text) {
  */
 export async function callModel(cfg, messages, { maxTokens, timeout = cfg.timeout, tools, serverTools, now = new Date(), system = cfg.system } = {}) {
 	// 订阅请求不附带设备的本地时间、农历和时区。其他服务商保留原行为。
-	const clock = cfg.provider === "codex" ? "未提供设备日期、时间和时区。若回答需要当地时间，请先询问用户所在城市。" : describeNow(now);
+	const clock = isSubscription(cfg.provider) ? "未提供设备日期、时间和时区。若回答需要当地时间，请先询问用户所在城市。" : describeNow(now);
+	if (cfg.provider === "siwc") {
+		if (!cfg.accountId || phonePlan?.status().activeId !== cfg.accountId) throw new UpstreamError("ChatGPT 账号已切换或退出，请重新提问。");
+		if (tools?.length || serverTools?.length || messages.some(message => message.parts.some(part => part.type !== "text"))) throw new UpstreamError("ChatGPT 本机订阅只支持文字，不支持工具和附件。");
+		return phonePlan.ask({ model: cfg.model, system: `${system}\n\n${clock}`, messages, timeout });
+	}
 	const request = buildRequest(cfg, `${system}\n\n${clock}`, messages, { ...(maxTokens !== undefined && { maxTokens }), tools, serverTools });
 	let response;
 	try {

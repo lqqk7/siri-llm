@@ -145,6 +145,14 @@ export function client(boot) {
 	const missingItem = raw => ({ id: raw, label: "已删除的服务商", arg: "Missing_", model: "", missing: true, image: null });
 	const pickProvider = (read, name) => providers(read).find(item => item.id === read(name)) || (read(name).startsWith("custom:") ? missingItem(read(name)) : null);
 	const provider = () => pickProvider(val, "Provider") || view.providers[0];
+	const subscription = () => ["codex", "siwc"].includes(provider().id);
+	const phoneAccount = () => view.phonePlan?.accounts.find(a => a.id === view.phonePlan.activeId);
+	const phoneRows = () => {
+		const account = phoneAccount();
+		const state = view.phonePlan?.unavailable ? "存储不可用" : account?.enabled ? "已授权" : account?.signedIn ? "未授权订阅" : view.phonePlan?.pending ? "等待登录" : "未登录";
+		return [staticRow("当前账号", account?.label || "—"), staticRow("订阅状态", state, account?.enabled ? "good" : "bad")];
+	};
+	const testDisabled = () => provider().id === "siwc" && !phoneAccount()?.enabled;
 	const savedProvider = () => pickProvider(saved, "Provider") || view.providers[0];
 	const imageProvider = () => providers(val).find(item => item.id === val("ImageProvider")) || null;
 	const keyName = item => item.arg + "Key";
@@ -367,17 +375,17 @@ export function client(boot) {
 		const item = savedProvider();
 		const key = view.secrets[keyName(item)];
 		const blank = item.relay ? "未填写（中转可以不填）" : item.custom ? "未填写（可以不填）" : "未填写";
-		const rows = item.missing ? [] : [staticRow(item.id === "codex" ? "配对密钥" : "密钥", key ? "已填写" + (key.hint ? " " + key.hint : "") : blank, key || keyOptional(item) ? "" : "bad")];
+		const rows = item.id === "siwc" ? phoneRows() : item.missing ? [] : [staticRow(item.id === "codex" ? "配对密钥" : "密钥", key ? "已填写" + (key.hint ? " " + key.hint : "") : blank, key || keyOptional(item) ? "" : "bad")];
 		if (status.balanceSupported) rows.push(row(label("余额"), h("span", { class: "value" }, ui.balanceBusy ? "查询中……" : status.balance || "查不到"), linkButton("刷新", refreshBalance)));
 		rows.push(staticRow("设置页账号名", status.accountName));
 		rows.push(staticRow("绘图", config.image ? (config.image.ok ? config.image.label + SEP + config.image.model : config.image.error) : "未启用", config.image && !config.image.ok ? "bad" : ""));
 		if (status.test) rows.push(staticRow("最近测试", status.test, status.testOk ? "good" : "bad"));
 		return card(
 			{},
-			h("div", { class: "hero" }, modelChip(item, config), grow(h("p", { class: "eyebrow" }, config.label || "还没选好服务商"), h("p", { class: "big" }, config.model || "没有模型")), badge(config.ok ? "已就绪" : "未配置", config.ok ? "good" : "bad")),
+			h("div", { class: "hero" }, modelChip(item, config), grow(h("p", { class: "eyebrow" }, config.label || "还没选好服务商"), h("p", { class: "big" }, item.id === "siwc" ? "模型自动" : config.model || "没有模型")), badge(config.ok ? "已就绪" : "未配置", config.ok ? "good" : "bad")),
 			config.ok ? null : h("div", { class: "banner bad" }, icon("alert", 18), h("span", {}, config.error)),
 			list(rows),
-			actionRow(button({ text: "测试连接", primary: true, busy: ui.testBusy, onclick: runTest }), button({ text: "模型设置", onclick: () => go("models") })),
+			actionRow(button({ text: "测试连接", primary: true, busy: ui.testBusy, disabled: testDisabled(), onclick: runTest }), button({ text: "模型设置", onclick: () => go("models") })),
 			ui.testBusy ? wait("正在等待模型回答，最多 50 秒。") : ui.testResult ? testResultRow(ui.testResult) : null,
 		);
 	};
@@ -496,7 +504,10 @@ export function client(boot) {
 			title: "服务商",
 			name: "Provider",
 			options: [...providerOptions("Provider", []), { value: ADD, label: "+ 添加服务商……" }],
-			after: renderPage,
+			after: () => {
+				ui.testResult = null;
+				renderPage();
+			},
 			intercept: value => {
 				if (value !== ADD) return false;
 				openTemplates();
@@ -593,6 +604,13 @@ export function client(boot) {
 		if (item.custom) return customCard(item);
 		const rows = [providerRow()];
 		if (item.missing) return group("对话模型", rows, "这个服务商已经删除了，请重新选一家。", MODEL_HINT);
+		if (item.id === "siwc") {
+			rows.push(...phoneRows(), staticRow("模型", "自动"), actionRow(
+				h("a", { class: "link", href: "http://127.0.0.1:6152/siri-llm/", target: "_blank", rel: "noopener noreferrer" }, "登录或管理 ChatGPT"),
+				linkButton("刷新状态", reloadStatus),
+			));
+			return group("对话模型", rows, "在本机独立页面登录，返回后点「刷新状态」，再发送测试并保存。仅支持文字对话和撰写。使用时自动续期，授权失效后请重新登录。");
+		}
 		if (item.id === "codex") {
 			rows.push(textRow({ title: "Mac 地址", name: "CodexURL", placeholder: "http://127.0.0.1:8765/v1" }));
 			rows.push(secretRow("配对密钥", item), clearKeyRow(item, "model"));
@@ -639,7 +657,7 @@ export function client(boot) {
 			{ title: "测试连接", hint: "直接试用上方未保存的设置。" },
 			list([
 				areaRow({ value: ui.testText, placeholder: "问点什么，不填就问「只回复：pong」", rows: 2, oninput: event => (ui.testText = event.target.value) }),
-				actionRow(button({ text: "发送测试", primary: true, busy: ui.testBusy, onclick: runTest })),
+				actionRow(button({ text: "发送测试", primary: true, busy: ui.testBusy, disabled: testDisabled(), onclick: runTest })),
 				ui.testBusy ? wait("正在等待模型回答，最多 50 秒。") : ui.testResult ? testResultRow(ui.testResult) : null,
 			]),
 			foot("会带上 Siri 对话的系统提示词。"),
@@ -647,8 +665,8 @@ export function client(boot) {
 
 	const imageCard = () => {
 		const item = imageProvider();
+		if (subscription()) return null;
 		const chat = provider();
-		if (chat.id === "codex") return null;
 		const rows = [selectRow({ title: "服务商", name: "ImageProvider", options: providerOptions("ImageProvider", [{ value: "", label: "不画图" }]), after: renderPage })];
 		if (item) {
 			const imgModel = () => val("ImageModel") || item.image.model || "";
@@ -729,7 +747,7 @@ export function client(boot) {
 
 	/** 三份提示词：每一类请求一份 */
 	const PROMPTS = {
-		SystemPrompt: { title: "Siri 对话提示词", builtin: () => (provider().id !== "codex" && val("ImageProvider") ? view.builtin.draw : view.builtin.plain), notes: "每次提问，手机上的当前时间会自动附在最后。" },
+		SystemPrompt: { title: "Siri 对话提示词", builtin: () => (!subscription() && val("ImageProvider") ? view.builtin.draw : view.builtin.plain), notes: "每次提问，手机上的当前时间会自动附在最后。" },
 		ComposePrompt: { title: "写作工具提示词", builtin: () => view.builtin.compose, notes: "给写作工具里的「撰写」用。\n输出格式的要求（正文加三条修改建议）会自动附在后面，不用写。\n每次请求，手机上的当前时间会自动附在最后。" },
 		VisionPrompt: { title: "视觉智能提示词", builtin: () => view.builtin.vision, notes: "给相机识图用，照片会连同提示词一起交给模型。\n每次请求，手机上的当前时间会自动附在最后。" },
 	};
@@ -781,7 +799,7 @@ export function client(boot) {
 						),
 						mode === "custom" ? areaRow({ value: val(name) || builtin, rows: 12, oninput: event => edit(name, event.target.value) }) : areaRow({ value: builtin, rows: 9, readonly: true }),
 					]),
-					foot((mode === "custom" ? "上面是内置提示词，可以直接在它的基础上改。\n全部删掉就等于用内置的。\n" : "这是内置提示词。想自己写，点上面的「自定义」。\n") + (provider().id === "codex" ? "订阅模式仅处理文字，不附带设备时间和时区。" : def.notes)),
+					foot((mode === "custom" ? "上面是内置提示词，可以直接在它的基础上改。\n全部删掉就等于用内置的。\n" : "这是内置提示词。想自己写，点上面的「自定义」。\n") + (subscription() ? "订阅模式仅处理文字，不附带设备时间和时区。" : def.notes)),
 				]
 			: [];
 		return h("section", { class: "card" + (open ? " open" : "") }, head, ...body);
@@ -794,8 +812,8 @@ export function client(boot) {
 	/** 一类接管：开关 + 说明（做什么、打开会怎样、关闭会怎样）+ 识别依据。当前的状态那一条会高亮 */
 	const featureCard = item => {
 		const on = featureOn(item);
-		if (provider().id === "codex" && item.id === "vision") item = { ...item, on: "打开：本机提示不支持识图，不上传照片。" };
-		if (provider().id === "codex" && item.id === "chat") item = { ...item, on: "打开：使用 ChatGPT 订阅回答文字问题。" };
+		if (subscription() && item.id === "vision") item = { ...item, on: "打开：本机提示不支持识图，不上传照片。" };
+		if (subscription() && item.id === "chat") item = { ...item, on: "打开：使用 ChatGPT 订阅回答文字问题。" };
 		return h(
 			"section",
 			{ class: "card" },
@@ -826,7 +844,7 @@ export function client(boot) {
 		].map(([value, text]) => ({ value, label: text }));
 		const rows = [
 			textRow({ title: "最多等待（秒）", name: "Timeout", placeholder: String(view.limits.timeout.default), numeric: true }),
-			...(provider().id === "codex" ? [] : [
+			...(subscription() ? [] : [
 				textRow({ title: "回答长度上限", name: "MaxTokens", placeholder: "不限制", numeric: true }),
 				textRow({ title: "请求策略", name: "Policy", placeholder: "自动" }),
 			]),
@@ -836,7 +854,7 @@ export function client(boot) {
 		return group(
 			"通用",
 			rows,
-			"最多等待：要等模型写完才会显示，范围 " + view.limits.timeout.min + " 到 " + view.limits.timeout.max + "。\n" + (provider().id === "codex" ? "连接 Mac 使用直连，桥接最多等待 55 秒。\n" : "请求策略：连不上时，填你的代理策略组名称。\n") + "账号名：显示在 iOS 设置里千问的账号处。可以用 {provider} 服务商、{model} 模型名、{balance} 余额，用「 · 」隔开；某一段是空的就不显示。",
+			"最多等待：要等模型写完才会显示，范围 " + view.limits.timeout.min + " 到 " + view.limits.timeout.max + "。\n" + (provider().id === "siwc" ? "" : provider().id === "codex" ? "连接 Mac 使用直连，桥接最多等待 55 秒。\n" : "请求策略：连不上时，填你的代理策略组名称。\n") + "账号名：显示在 iOS 设置里千问的账号处。可以用 {provider} 服务商、{model} 模型名、{balance} 余额，用「 · 」隔开；某一段是空的就不显示。",
 		);
 	};
 
@@ -1048,7 +1066,14 @@ export function client(boot) {
 
 	async function reloadStatus() {
 		const result = await api("state");
-		if (result.ok && view) applyRuntime(result);
+		if (result.ok && view) {
+			view.phonePlan = result.phonePlan;
+			applyRuntime(result);
+			if (provider().id === "siwc") {
+				renderOne("model");
+				renderOne("test");
+			}
+		} else if (view) toast(result.error, "bad");
 	}
 
 	async function refreshBalance() {

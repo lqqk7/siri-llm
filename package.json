@@ -6,6 +6,7 @@
 	"type": "module",
 	"scripts": {
 		"build": "node build.mjs",
+		"build:surge-login": "node build-siwc.mjs",
 		"chatgpt:login": "node bridge/cli.mjs login",
 		"chatgpt:status": "node bridge/cli.mjs status",
 		"chatgpt:pair": "node bridge/cli.mjs pair",
@@ -15,10 +16,12 @@
 		"test": "node --test \"test/*.test.mjs\""
 	},
 	"engines": {
-		"node": ">=20.3"
+		"node": ">=20.19.0"
 	},
 	"dependencies": {
-		"@nsnanocat/util": "^2.7.5"
+		"@noble/hashes": "2.5.0",
+		"@nsnanocat/util": "^2.7.5",
+		"micro-rsa-dsa-dh": "0.4.1"
 	},
 	"devDependencies": {
 		"esbuild": "^0.28.2"

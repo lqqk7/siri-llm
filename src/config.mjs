@@ -3,6 +3,7 @@ import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
 import { customProviderId, parseProviderId, readCustom, resolveCustom } from "./custom.mjs";
 import { DEFAULT_VISION_PROMPT } from "./vision.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS, resolveProviderName, resolveServerTools } from "./providers.mjs";
+import { isSubscription, phonePlan } from "./siwc/runtime.mjs";
 import { buildChatThinkingBody, buildImageThinkingExtra, findThinkingEntry } from "./thinking.mjs";
 import { isGeminiURL, normalizeRelayURL } from "./urls.mjs";
 
@@ -20,9 +21,11 @@ const PROMPT_IMAGE_NOTICE = "如果用户消息里出现「[图片：…]」这�
 /**
  * 生成内置系统提示词。
  * @param {boolean} canDraw 是否配置了画图
+ * @param {boolean} [includeTime] 是否发送设备时间
  * @returns {string} 提示词
  */
-export const defaultSystemPrompt = canDraw => [...PROMPT_BASE, PROMPT_TRIGGER, PROMPT_TIME, canDraw ? PROMPT_DRAW : PROMPT_NO_DRAW, PROMPT_VIDEO, PROMPT_IMAGE_NOTICE].join("\n");
+export const defaultSystemPrompt = (canDraw, includeTime = true) => [...PROMPT_BASE, PROMPT_TRIGGER, ...(includeTime ? [PROMPT_TIME] : []), canDraw ? PROMPT_DRAW : PROMPT_NO_DRAW, PROMPT_VIDEO, PROMPT_IMAGE_NOTICE].join("\n");
+const PRIVATE_COMPOSE_PROMPT = DEFAULT_COMPOSE_PROMPT.split("\n").filter(line => !line.includes("「当前时间」")).join("\n");
 
 /** 账号名默认显示什么：模型名和余额（没有余额的服务商只显示模型名） */
 export const DEFAULT_ACCOUNT_TEXT = "{model} · {balance}";
@@ -108,7 +111,7 @@ function imageExtra(baseURL, model, own = {}, thinkingLevel = "") {
  */
 function resolveImage(args) {
 	// 使用订阅时，保留旧绘图设置，但不请求其他服务商。
-	if (resolveProviderName(args.Provider) === "codex") return null;
+	if (isSubscription(resolveProviderName(args.Provider))) return null;
 	const text = key => args[key] ?? "";
 	const raw = text("ImageProvider");
 	if (!raw) return null;
@@ -175,9 +178,18 @@ export const resolveImageConfig = args => resolveImage(args);
  */
 function resolveBuiltin(name, text) {
 	const preset = PROVIDERS[name];
-	const model = text(`${preset.arg}Model`) || preset.model;
-	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");
+	const model = name === "siwc" ? preset.model : text(`${preset.arg}Model`) || preset.model;
 	const failed = error => ({ ok: false, error, provider: name, label: preset.label, model });
+	if (name === "siwc") {
+		// 授权与续期仅由本机宿主处理。配置和请求记录都不接触令牌。
+		const status = phonePlan?.status();
+		const account = status?.accounts.find(item => item.id === status.activeId);
+		if (status?.unavailable) return failed("无法读取本机 ChatGPT 授权，请检查 Surge 存储。");
+		if (!account?.id || !account.signedIn) return failed("请在本机订阅面板登录并选择 ChatGPT 账号。");
+		if (!account.enabled) return failed("请重新登录 ChatGPT 并授权使用订阅额度。");
+		return { ok: true, provider: name, label: preset.label, format: preset.format, model, vision: false, site: preset.site, accountId: account.id };
+	}
+	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");
 	const body = preset.body?.(model) ?? {};
 
 	let baseURL = preset.baseURL;
@@ -229,21 +241,21 @@ export function resolveConfig(args) {
 	const customId = parseProviderId(name);
 	const resolved = customId ? resolveCustom(args, customId) : resolveBuiltin(name, text);
 	if (!resolved.ok) return resolved;
-	const thinkingBody = name === "codex" ? {} : buildChatThinkingBody(resolved, text("ThinkingLevel"));
+	const thinkingBody = isSubscription(name) ? {} : buildChatThinkingBody(resolved, text("ThinkingLevel"));
 	const mergedBody = customId ? { ...thinkingBody, ...resolved.body } : { ...resolved.body, ...thinkingBody };
 	const base = Object.keys(mergedBody).length > 0 ? { ...resolved, body: mergedBody } : resolved;
 
-	const search = text("WebSearch") === "1" ? resolveServerTools(base) : null;
+	const search = !isSubscription(name) && text("WebSearch") === "1" ? resolveServerTools(base) : null;
 	const image = resolveImage(args);
 	const maxTokens = Number.parseInt(text("MaxTokens"), 10);
 	return {
 		...base,
 		...(search && { serverTools: search.tools, ...(search.exclusive && { toolsExclusive: true }) }),
-		maxTokens: name !== "codex" && maxTokens > 0 ? maxTokens : undefined,
+		maxTokens: !isSubscription(name) && maxTokens > 0 ? maxTokens : undefined,
 		timeout: Math.min(TIMEOUT.max, Math.max(TIMEOUT.min, Number.parseInt(text("Timeout"), 10) || TIMEOUT.default)),
-		policy: name === "codex" ? "DIRECT" : text("Policy") || undefined,
-		system: text("SystemPrompt") || defaultSystemPrompt(image?.ok === true),
-		composePrompt: text("ComposePrompt") || DEFAULT_COMPOSE_PROMPT,
+		policy: name === "codex" ? "DIRECT" : name === "siwc" ? undefined : text("Policy") || undefined,
+		system: text("SystemPrompt") || defaultSystemPrompt(image?.ok === true, !isSubscription(name)),
+		composePrompt: text("ComposePrompt") || (isSubscription(name) ? PRIVATE_COMPOSE_PROMPT : DEFAULT_COMPOSE_PROMPT),
 		visionPrompt: text("VisionPrompt") || DEFAULT_VISION_PROMPT,
 		image,
 		accountText: text("AccountText") || DEFAULT_ACCOUNT_TEXT,
