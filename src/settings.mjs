@@ -29,7 +29,7 @@ export function loadArgs() {
 	const args = parseArgument(globalThis.$argument);
 	// 模块更新不能覆盖本机配对地址，也不能从共享配置导入配对密钥。
 	for (const name of Object.keys(CODEX_DEFAULTS)) delete args[name];
-	for (const name of Object.keys(args)) if (name.startsWith(phoneModelKey())) delete args[name];
+	for (const name of Object.keys(args)) if (name.startsWith(phoneModelKey()) || name.startsWith("ImageBridge")) delete args[name];
 	return { ...args, ...readSettings() };
 }
 

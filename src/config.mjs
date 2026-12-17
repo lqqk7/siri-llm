@@ -3,7 +3,7 @@ import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
 import { customProviderId, parseProviderId, readCustom, resolveCustom } from "./custom.mjs";
 import { DEFAULT_VISION_PROMPT } from "./vision.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS, resolveProviderName, resolveServerTools } from "./providers.mjs";
-import { isSubscription, phoneModelKey, phonePlan } from "./siwc/runtime.mjs";
+import { bridgeConfig, isSubscription, phoneModelKey, phonePlan } from "./siwc/runtime.mjs";
 import { buildChatThinkingBody, buildImageThinkingExtra, findThinkingEntry } from "./thinking.mjs";
 import { isGeminiURL, normalizeRelayURL } from "./urls.mjs";
 
@@ -111,7 +111,9 @@ function imageExtra(baseURL, model, own = {}, thinkingLevel = "") {
  */
 function resolveImage(args) {
 	// 使用订阅时，保留旧绘图设置，但不请求其他服务商。
-	if (isSubscription(resolveProviderName(args.Provider))) return null;
+	const provider = resolveProviderName(args.Provider);
+	if (globalThis.__SIRI_LLM_SIWC__ !== false && provider === "siwc") return bridgeConfig(args);
+	if (isSubscription(provider)) return null;
 	const text = key => args[key] ?? "";
 	const raw = text("ImageProvider");
 	if (!raw) return null;
@@ -255,7 +257,7 @@ export function resolveConfig(args) {
 		maxTokens: !isSubscription(name) && maxTokens > 0 ? maxTokens : undefined,
 		timeout: Math.min(TIMEOUT.max, Math.max(TIMEOUT.min, Number.parseInt(text("Timeout"), 10) || TIMEOUT.default)),
 		policy: name === "codex" ? "DIRECT" : name === "siwc" ? undefined : text("Policy") || undefined,
-		system: text("SystemPrompt") || defaultSystemPrompt(image?.ok === true, !isSubscription(name)),
+		system: text("SystemPrompt") || defaultSystemPrompt(!isSubscription(name) && image?.ok === true, !isSubscription(name)),
 		composePrompt: text("ComposePrompt") || (isSubscription(name) ? PRIVATE_COMPOSE_PROMPT : DEFAULT_COMPOSE_PROMPT),
 		visionPrompt: text("VisionPrompt") || DEFAULT_VISION_PROMPT,
 		image,

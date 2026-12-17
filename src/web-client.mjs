@@ -21,32 +21,24 @@ export function client(boot) {
 	const app = document.getElementById("app");
 	const layer = document.getElementById("layer");
 	const tool = boot.app || "Surge";
-	/** 面板之外的另一份配置：Surge 的模块参数、Loon 的插件参数、Stash 的覆写参数；Quantumult X 和 Shadowrocket 没有，退回内置默认值 */
+	// 面板之外的配置来源，随宿主而变。
 	const source = {
 		Surge: { name: "模块参数", reset: "改用 Surge 模块参数里填的值" },
 		Loon: { name: "插件参数", reset: "改用 Loon 插件参数里填的值" },
 		Stash: { name: "覆写参数", reset: "改用 Stash 覆写参数里填的值" },
 	}[tool] || { name: "默认值", reset: "恢复成默认值" };
 
-	/** 服务端的最新数据（设置、服务商清单、接管项、统计、请求记录、运行状态） */
 	let view = null;
-	/** 改过但还没保存的项：名称 → 文字。密钥项为空字符串表示「要清除」 */
+	// 密钥草稿为空表示清除。
 	let draft = {};
 	let saving = false;
 	let toastTimer = 0;
-	/** 只属于界面的临时状态 */
 	const ui = { page: "overview", open: {}, promptMode: {}, modelMeta: { chat: {}, image: {} }, testText: "", testResult: null, testBusy: false, drawText: "", drawResult: null, drawBusy: false, balanceBusy: false, sheet: null };
 
-	/** 要当成元素属性（而不是网页标签属性）来设置的几项，它们的当前值和用户的操作有关 */
+	// 这些实时属性应直接赋值。
 	const LIVE = new Set(["value", "disabled", "selected"]);
 
-	/**
-	 * 生成一个元素。子元素里的字符串一律变成文本节点（不会被当成网页代码）。
-	 * @param {string} tag 标签名
-	 * @param {object} [props] class、on 开头的事件、value / disabled / selected，其余都按网页标签属性设置；值为 null / false 的忽略
-	 * @param {...unknown} kids 子元素或文字，可以嵌套数组
-	 * @returns {HTMLElement} 元素
-	 */
+	// 字符串子元素一律作为文本节点。
 	const h = (tag, props, ...kids) => {
 		const node = document.createElement(tag);
 		for (const [name, value] of Object.entries(props || {})) {
@@ -60,7 +52,7 @@ export function client(boot) {
 		return node;
 	};
 
-	/** 生成一个 SVG 元素（图标、进度条）。页面的内容安全策略不让写 style 属性，所以样式都靠 class 和 SVG 自己的属性 */
+	// CSP 禁用内联样式。
 	const svg = (tag, attrs, ...kids) => {
 		const node = document.createElementNS(SVG_NS, tag);
 		for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
@@ -91,20 +83,13 @@ export function client(boot) {
 		bolt: [["polygon", { points: "13 2 3 14 12 14 11 22 21 10 12 10 13 2" }]],
 	};
 
-	/** 画一个图标。size 是边长（像素） */
 	const icon = (name, size) =>
 		svg("svg", { viewBox: "0 0 24 24", width: size || 20, height: size || 20, fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "ic" }, ...ICONS[name].map(([tag, attrs]) => svg(tag, attrs)));
 
-	/** 细长的进度条：宽度写成百分比，放在 SVG 的属性里 */
 	const meter = (percent, tone) =>
 		svg("svg", { width: "100%", height: 4, class: "meter", role: "img", "aria-label": "成功率 " + percent + "%" }, svg("rect", { class: "track", width: "100%", height: 4, rx: 2 }), svg("rect", { class: "fill " + tone, width: percent + "%", height: 4, rx: 2 }));
 
-	/**
-	 * 调用 Surge 里的接口。永远不会抛出：失败时返回 { ok: false, error }。
-	 * @param {string} action 操作名
-	 * @param {object} [body] 提交的内容
-	 * @returns {Promise<object>} 接口返回的内容
-	 */
+	// 失败返回 { ok: false, error }。
 	const api = async (action, body) => {
 		try {
 			const response = await fetch("api/" + action, {
@@ -135,13 +120,13 @@ export function client(boot) {
 	const fieldName = (id, field) => "Custom_" + id + "_" + field;
 	const idsOf = read => read("CustomIds").split(",").filter(Boolean);
 	const formatInfo = id => view.formats.find(item => item.id === id) || view.formats[0];
-	/** 一份自定义服务商，整理成和内置服务商差不多的样子（read 决定读草稿 val 还是读已保存的 saved）。OpenAI 兼容和 Responses 格式的能画图 */
+	// 将自定义服务商转成内置格式。
 	const customItem = (id, read) => {
 		const format = read(fieldName(id, "Format")) || "openai";
 		return { id: "custom:" + id, cid: id, custom: true, label: read(fieldName(id, "Name")) || "未命名服务商", arg: "Custom_" + id + "_", model: "", format, image: format === "openai" || format === "responses" ? { model: "" } : null };
 	};
 	const providers = read => [...view.providers, ...idsOf(read).map(id => customItem(id, read))];
-	/** Provider 还指着一份已经删掉的自定义服务商 */
+	// 已删除但仍被引用的服务商。
 	const missingItem = raw => ({ id: raw, label: "已删除的服务商", arg: "Missing_", model: "", missing: true, image: null });
 	const pickProvider = (read, name) => providers(read).find(item => item.id === read(name)) || (read(name).startsWith("custom:") || (name === "Provider" && !read(name)) ? missingItem(read(name)) : null);
 	const provider = () => pickProvider(val, "Provider") || view.providers[0];
@@ -149,6 +134,7 @@ export function client(boot) {
 	const phone = () => provider().id === "siwc";
 	const subscription = () => phone() || provider().id === "codex";
 	const phoneAccount = (plan = view.phonePlan) => plan?.accounts.find(a => a.id === plan.activeId);
+	const accountChanged = result => view?.phonePlan?.activeId !== result.phonePlan?.activeId || (view && phoneAccount()?.enabled && !phoneAccount(result.phonePlan)?.enabled);
 	const phoneModel = () => val("SiwcModel") || "auto";
 	const phoneContext = () => (phone() || Object.hasOwn(draft, "SiwcModel")) && view.phonePlan?.activeId ? { accountId: view.phonePlan.activeId } : {};
 	const phoneRows = () => {
@@ -161,19 +147,19 @@ export function client(boot) {
 	const imageProvider = () => providers(val).find(item => item.id === val("ImageProvider")) || null;
 	const keyName = item => item.arg + "Key";
 	const modelName = item => item.arg + "Model";
-	/** 密钥可以不填：自己搭的中转、自定义服务商 */
 	const keyOptional = item => item.relay || item.custom;
 	const seconds = ms => (ms / 1000).toFixed(1) + " 秒";
-	/** 这一项接管现在是不是打开（含还没保存的修改） */
 	const featureOn = item => val(item.arg) !== "0";
 	const featureName = id => view.features.find(item => item.id === id)?.name || id;
 
-	/**
-	 * 记下一项修改。改回原来的值就不再算修改；密钥项留空表示不动。
-	 * @param {string} name 设置项名称
-	 * @param {string} value 现在填的文字
-	 */
+	// 改回原值即撤销编辑，留空不动已有密钥。
 	const edit = (name, value) => {
+		if (name === "Provider") ui.bridge = null;
+		if (globalThis.__SIRI_LLM_SIWC__ !== false && ui.bridge && (name === "ImageBridgeURL" || name === "ImageBridgeKey")) {
+			ui.bridge.result = null;
+			ui.bridge.changed = true;
+			slots.get("image")?.querySelector(".result")?.remove();
+		}
 		if (isSecret(name) ? value === "" : value === saved(name)) delete draft[name];
 		else draft[name] = value;
 		syncBar();
@@ -226,20 +212,15 @@ export function client(boot) {
 	};
 	const linkButton = (text, onclick) => h("button", { type: "button", class: "link", onclick }, text);
 
-	/** 按钮。primary 是主要操作（实心），danger 是危险操作（红色），small 是小号；加载转圈时附加 iconic 类让文字保持正中不跳动 */
 	const button = ({ text, onclick, primary, danger, small, disabled, busy }) =>
 		h("button", { type: "button", class: "btn" + (primary ? " primary" : "") + (danger ? " danger" : "") + (small ? " small" : "") + (busy ? " iconic" : ""), disabled: Boolean(disabled || busy), onclick }, busy ? h("span", { class: "spin" }) : null, text);
 
-	/** 一行按钮 */
 	const actionRow = (...buttons) => h("div", { class: "row actions" }, ...buttons);
 
-	/** 卡片：标题 + 说明 + 右上角的操作；后面是任意内容 */
 	const card = ({ title, hint, action }, ...body) => h("section", { class: "card" }, title ? h("div", { class: "card-head" }, grow(h("h2", {}, title), hint ? h("p", { class: "hint" }, hint) : null), action || null) : null, ...body);
 
-	/** 卡片 + 一组行 + 底部说明 */
 	const group = (title, rows, footer, hint) => card({ title, hint }, list(rows), footer ? foot(footer) : null);
 
-	/** 一行输入框：左边是名称，右边填内容 */
 	const textRow = ({ title, name, placeholder, numeric, after, onedit, value = val(name) }) => {
 		const input = h("input", {
 			type: "text",
@@ -259,7 +240,7 @@ export function client(boot) {
 		return row(h("span", { class: "label", onclick: () => input.focus() }, title), input, after);
 	};
 
-	/** 密钥输入框：已保存的密钥只显示遮住的样子，留空表示不改；输入的内容在界面上用圆点遮住 */
+	// 已保存的密钥仅显示提示。
 	const secretRow = (title, item) => {
 		const name = keyName(item);
 		const info = view.secrets[name];
@@ -282,7 +263,6 @@ export function client(boot) {
 		return row(h("span", { class: "label", onclick: () => input.focus() }, title), input);
 	};
 
-	/** 「清除密钥」按钮：只在这把密钥已经保存、而且这次还没动它的时候出现 */
 	const clearKeyRow = (item, cardId) =>
 		view.secrets[keyName(item)] && !Object.hasOwn(draft, keyName(item))
 			? actionRow(
@@ -292,6 +272,7 @@ export function client(boot) {
 						danger: true,
 						onclick: () => {
 							draft[keyName(item)] = "";
+							if (globalThis.__SIRI_LLM_SIWC__ !== false && item.arg === "ImageBridge") ui.bridge = null;
 							syncBar();
 							renderOne(cardId);
 						},
@@ -299,7 +280,6 @@ export function client(boot) {
 				)
 			: null;
 
-	/** 下拉选择：点一下弹出系统自带的选择器 */
 	const selectRow = ({ title, name, options, fallback, after, intercept }) => {
 		const original = val(name) || fallback || "";
 		const choices = options.some(option => option.value === original) ? options : [...options, { value: original, label: original }];
@@ -322,7 +302,6 @@ export function client(boot) {
 		return h("div", { class: "row chevron" }, label(title), h("span", { class: "value" }, choices.find(option => option.value === original).label), select);
 	};
 
-	/** 分段选择（两三个选项） */
 	const segmented = (options, current, onpick) =>
 		h(
 			"div",
@@ -330,19 +309,15 @@ export function client(boot) {
 			options.map(option => h("button", { type: "button", "aria-pressed": option.value === current ? "true" : "false", onclick: () => onpick(option.value) }, option.label)),
 		);
 
-	/** 整行宽的多行输入框 */
 	const areaRow = ({ title, hint, value, placeholder, readonly, rows, oninput }) =>
 		h("div", { class: "row block" }, title ? h("p", { class: "sublabel" }, title) : null, h("textarea", { value, placeholder, rows, readonly: readonly ? true : null, spellcheck: "false", autocapitalize: "off", autocorrect: "off", "aria-label": title || null, oninput }), hint ? h("p", { class: "hint" }, hint) : null);
 
-	/** 测试结果：第一行是状态，下面是内容 */
 	const resultRow = ({ ok, meta, body, image }) =>
 		h("div", { class: "row block result " + (ok ? "good" : "bad") }, h("div", { class: "meta" }, meta), body ? h("div", { class: "reply" }, body) : null, image ? h("img", { src: image, alt: "测试画出的图片" }) : null);
 
-	/** 开关：点一下在打开和关闭之间切换 */
 	const switchControl = (on, name, onchange) =>
 		h("button", { type: "button", class: "switch", role: "switch", "aria-checked": on ? "true" : "false", "aria-label": name, onclick: () => onchange(!on) }, h("span", { class: "knob" }));
 
-	/** 自定义的确认框：比浏览器自带的 confirm 好看，也不会写着「某某网站显示」。返回 Promise<boolean> */
 	const ask = (title, message, options) =>
 		new Promise(resolve => {
 			const { confirm, danger } = { confirm: "确定", danger: false, ...options };
@@ -365,10 +340,8 @@ export function client(boot) {
 
 	// ---------- 概览页 ----------
 
-	/** 一类请求在界面上用的图标 */
 	const FEATURE_ICON = { chat: "message", compose: "pen", vision: "eye", account: "user" };
 
-	/** 测试结果（概览和模型页共用） */
 	const testResultRow = result => {
 		const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.sources ? result.sources + " 条来源" : "", result.label ? result.label + SEP + result.model : ""].filter(Boolean).join(SEP);
 		return resultRow({ ok: result.ok, meta, body: result.ok ? result.reply || "（模型没有返回内容）" : result.error });
@@ -459,7 +432,7 @@ export function client(boot) {
 		max: "最高 (max)",
 	};
 
-	/** 按「接口返回的实时能力 → 官方依据表 → 手填输入框」决定当前模型的思考强度控件 */
+	// 思考强度按接口、依据表、手填的顺序取值。
 	const resolveThinkingSpec = (target, model) => {
 		const raw = String(model || "").trim();
 		const apiMeta = raw ? ui.modelMeta[target]?.[raw] || ui.modelMeta[target]?.[raw.replace(/^models\//i, "")] : null;
@@ -477,7 +450,7 @@ export function client(boot) {
 		return { kind: "input", note: "未查到该模型的思考档位，可手动填写（留空自动）。" };
 	};
 
-	/** 思考强度行（包在独立 slot 里，手改模型名时原地切换下拉/输入框，不打断模型输入框焦点） */
+	// 只替换当前控件，保留模型输入框焦点。
 	const thinkingSlotRow = (target, settingName, getModel) => {
 		const slot = h("div", { class: "slot" });
 		const render = () => {
@@ -498,7 +471,7 @@ export function client(boot) {
 		return { slot, refresh: render };
 	};
 
-	/** 下拉框里要有的选项：内置的和自定义的；当前值指着一份已经删掉的自定义服务商时，补一项「已删除」，免得显示成一串编号 */
+	// 补齐已删除的选项，避免直接显示编号。
 	const providerOptions = (name, first) => {
 		const raw = val(name);
 		const options = [...first, ...providers(val).filter(entry => name !== "ImageProvider" || entry.image).map(entry => ({ value: entry.id, label: entry.label }))];
@@ -506,7 +479,6 @@ export function client(boot) {
 		return options;
 	};
 
-	/** 对话用的服务商下拉框：最后一项「添加服务商」不是一个值，点它会弹出模板列表 */
 	const providerRow = () =>
 		selectRow({
 			title: "服务商",
@@ -523,7 +495,6 @@ export function client(boot) {
 			},
 		});
 
-	/** 一份自定义服务商的卡片：名称、接口格式、地址、模型、密钥，高级选项折叠着，最后是删除 */
 	const customCard = item => {
 		const id = item.cid;
 		const field = name => fieldName(id, name);
@@ -674,7 +645,57 @@ export function client(boot) {
 			foot("会带上 Siri 对话的系统提示词。"),
 		);
 
+	const imageResultRow = result => {
+		const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.label ? result.label + SEP + result.model : "", result.ok ? result.width + "×" + result.height + SEP + Math.round(result.size / 1024) + " KB" : ""].filter(Boolean).join(SEP);
+		return resultRow({ ok: result.ok, meta, body: result.ok ? "" : result.error, image: result.ok ? "data:" + result.mime + ";base64," + result.b64 : null });
+	};
+
 	const imageCard = () => {
+		// 换号或切换服务商后，丢弃旧请求的结果。
+		if (globalThis.__SIRI_LLM_SIWC__ !== false && phone()) {
+			const on = val("ImageBridgeEnabled") === "1";
+			const action = switchControl(on, "绘图桥接", next => {
+				edit("ImageBridgeEnabled", next ? "1" : "0");
+				ui.bridge = null;
+				renderOne("image");
+			});
+			const head = { title: "绘图桥接", action, hint: "画图和改图使用桥接机的 Codex 订阅额度。普通问答、识图不经过桥接。" };
+			if (!on) return card(head);
+			const item = { arg: "ImageBridge" };
+			const state = (ui.bridge ??= { text: "" });
+			const run = async operation => {
+				if (state.busy || state !== ui.bridge) return;
+				state.busy = operation;
+				state.changed = false;
+				state.result = null;
+				renderOne("image");
+				const result = await api("draw", { values: draft, ...phoneContext(), prompt: state.text, operation });
+				if (state !== ui.bridge) return;
+				state.busy = "";
+				if (!state.changed) state.result = result;
+				renderOne("image");
+			};
+			const control = (text, operation) => button({ text, primary: operation === "generate", busy: state.busy === operation, disabled: state.busy || testDisabled(), onclick: () => run(operation) });
+			const rows = [
+				textRow({ title: "桥接地址", name: "ImageBridgeURL", placeholder: "https://example.com:8443" }),
+				secretRow("配对密钥", item),
+				clearKeyRow(item, "image"),
+				actionRow(control("测试桥接", "check")),
+				areaRow({ value: state.text, placeholder: "画什么，不填就画一只小企鹅", rows: 2, oninput: event => (state.text = event.target.value) }),
+				actionRow(control("画一张试试", "generate"), control("查看最近一张", "latest")),
+			];
+			const result = state.result;
+			if (state.busy) rows.push(wait(state.busy === "check" ? "正在测试连接，不会画图。" : "正在等待图片，最多 45 秒。"));
+			else if (result?.checked) rows.push(resultRow({ ok: true, meta: "桥接已连接", body: "本次只测试连接，没有画图。" }));
+			else if (result?.pending) rows.push(resultRow({ ok: true, meta: "正在绘制", body: "稍后点「查看最近一张」，无需重新生成。" }));
+			else if (result) rows.push(imageResultRow(result));
+			return card(head, list(rows), foot(
+				(testDisabled() ? "请先登录本机订阅并刷新状态。\n" : "") +
+				"只填 HTTPS 域名和可选端口。换地址后请重新填写 43 位配对密钥，测试通过再保存。\n" +
+				"对 Siri 说「画一张…」「改图…」或「查看刚才的图」。改图只发送本次附件或上一张生成图。桥接保留结果 15 分钟。"
+			));
+		}
+
 		const item = imageProvider();
 		if (subscription()) return null;
 		const chat = provider();
@@ -688,11 +709,7 @@ export function client(boot) {
 			rows.push(areaRow({ value: ui.drawText, placeholder: "画什么，不填就画一只小企鹅", rows: 2, oninput: event => (ui.drawText = event.target.value) }));
 			rows.push(actionRow(button({ text: "画一张试试", primary: true, busy: ui.drawBusy, onclick: runDraw })));
 			if (ui.drawBusy) rows.push(wait("正在等待画图，最多 55 秒。"));
-			else if (ui.drawResult) {
-				const result = ui.drawResult;
-				const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.label ? result.label + SEP + result.model : "", result.ok ? result.width + "×" + result.height + SEP + Math.round(result.size / 1024) + " KB" : ""].filter(Boolean).join(SEP);
-				rows.push(resultRow({ ok: result.ok, meta, body: result.ok ? "" : result.error, image: result.ok ? "data:" + result.mime + ";base64," + result.b64 : null }));
-			}
+			else if (ui.drawResult) rows.push(imageResultRow(ui.drawResult));
 		}
 		const same = item && item.id === chat.id ? "和对话用的是同一把密钥。\n" : "";
 		const searching = item && searchExclusiveOn() ? "联网搜索打开着：画图或改图时自动切到画图，其余问题照常联网。\n" : "";
@@ -701,14 +718,13 @@ export function client(boot) {
 
 	// ---------- 联网搜索 ----------
 
-	/** 当前对话配置的接口格式（含中转和自定义服务商） */
 	const chatFormat = () => {
 		const item = provider();
 		if (item.relay) return val("RelayFormat") || "openai";
 		return item.format || "openai";
 	};
 
-	/** 当前对话服务商能否开启联网搜索：支持 Responses、Gemini 原生、Claude 格式以及 DeepSeek；exclusive 表示与画图互斥 */
+	// exclusive 表示与绘图互斥。
 	const searchCapability = () => {
 		const item = provider();
 		const format = chatFormat();
@@ -724,11 +740,9 @@ export function client(boot) {
 		return null;
 	};
 
-	/** 联网搜索现在是不是打开（含还没保存的修改） */
 	const searchOn = () => Boolean(searchCapability()) && val("WebSearch") === "1";
 	const searchExclusiveOn = () => Boolean(searchCapability()?.exclusive) && val("WebSearch") === "1";
 
-	/** 联网搜索：开关 + 说明。当前服务商/格式不支持时不显示 */
 	const searchCard = () => {
 		const cap = searchCapability();
 		if (!cap) return null;
@@ -757,14 +771,13 @@ export function client(boot) {
 
 	// ---------- 提示词页 ----------
 
-	/** 三份提示词：每一类请求一份 */
 	const PROMPTS = {
 		SystemPrompt: { title: "Siri 对话提示词", builtin: () => (!subscription() && val("ImageProvider") ? view.builtin.draw : view.builtin.plain), notes: "每次提问，手机上的当前时间会自动附在最后。" },
 		ComposePrompt: { title: "写作工具提示词", builtin: () => view.builtin.compose, notes: "给写作工具里的「撰写」用。\n输出格式的要求（正文加三条修改建议）会自动附在后面，不用写。\n每次请求，手机上的当前时间会自动附在最后。" },
 		VisionPrompt: { title: "视觉智能提示词", builtin: () => view.builtin.vision, notes: "给相机识图用，照片会连同提示词一起交给模型。\n每次请求，手机上的当前时间会自动附在最后。" },
 	};
 
-	/** 一份提示词：折叠着只显示是「内置」还是「自定义」，点开才能看和改。选自定义时先带出内置内容，方便在它的基础上改 */
+	// 切换为自定义时预填内置提示词。
 	const promptCard = name => {
 		const def = PROMPTS[name];
 		const builtin = def.builtin();
@@ -821,7 +834,6 @@ export function client(boot) {
 
 	const introCard = () => h("div", { class: "intro" }, h("p", {}, "这里决定哪些请求交给你的模型。"), h("p", {}, "靠请求里的 User-Agent 认出是哪个功能发的。"), h("p", {}, "关掉的那一项，原样交给千问。"), h("p", {}, "默认全部打开，改完要点「保存」。"));
 
-	/** 一类接管：开关 + 说明（做什么、打开会怎样、关闭会怎样）+ 识别依据。当前的状态那一条会高亮 */
 	const featureCard = item => {
 		const on = featureOn(item);
 		if (subscription() && item.id === "vision") item = { ...item, on: phone() ? "打开：发送照片给 ChatGPT 识别。" : "打开：本机提示不支持识图，不上传照片。" };
@@ -942,7 +954,7 @@ export function client(boot) {
 
 	// ---------- 应用壳：页面、头部、导航 ----------
 
-	/** 页面 → 里面的卡片（id 就是 renderOne 用的名字） */
+	// 卡片 id 对应 renderOne 的参数。
 	const PAGES = [
 		{ id: "overview", label: "概览", glyph: "home", cards: ["hero", "stats", "takeover", "history"] },
 		{ id: "models", label: "模型", glyph: "cpu", cards: ["model", "search", "test", "image"] },
@@ -953,7 +965,6 @@ export function client(boot) {
 
 	const BUILDERS = { hero: heroCard, stats: statsCard, takeover: takeoverCard, history: historyCard, model: modelCard, search: searchCard, test: testCard, image: imageCard, intro: introCard, look: lookCard, general: generalCard, maintenance: maintenanceCard, about: aboutCard };
 
-	/** 按 id 生成一张卡片 */
 	const build = id => {
 		if (id.startsWith("prompt:")) return promptCard(id.slice(7));
 		if (id.startsWith("feature:")) return featureCard(view.features.find(item => item.id === id.slice(8)));
@@ -962,7 +973,6 @@ export function client(boot) {
 
 	const logo = () => (brandIcons ? picture(brandIcons, "logo") : h("span", { class: "logo" }, icon("bolt", 20)));
 
-	/** 右上角的状态：没配好 / 接管项有关着的 / 运行中 */
 	const statusPill = () => {
 		if (!view.config.ok) return { text: "未配置", tone: "bad" };
 		const off = view.features.filter(item => !item.enabled).length;
@@ -985,11 +995,9 @@ export function client(boot) {
 		...PAGES.map(item => h("button", { type: "button", class: "tab", "aria-current": item.id === ui.page ? "page" : null, onclick: () => go(item.id) }, h("span", { class: "ico" }, icon(item.glyph, 22)), h("span", { class: "tab-label" }, item.label))),
 	];
 
-	/** 应用壳的三个部分，和当前页面里每张卡片的容器 */
 	const chrome = {};
 	const slots = new Map();
 
-	/** 重画整个应用壳和当前页面（保存、恢复这类会改变设置的操作之后用） */
 	function renderAll() {
 		chrome.header = h("header", { class: "appbar" });
 		chrome.nav = h("nav", { class: "tabs", "aria-label": "页面" });
@@ -1004,7 +1012,6 @@ export function client(boot) {
 		chrome.nav.replaceChildren(...navKids());
 	}
 
-	/** 重画当前页面里的全部卡片（服务商这类会改变页面结构的选项变化时用） */
 	function renderPage() {
 		slots.clear();
 		chrome.page.replaceChildren(
@@ -1018,12 +1025,11 @@ export function client(boot) {
 		);
 	}
 
-	/** 只重画一张卡片（不打断别处正在输入的内容）；这张卡片不在当前页面、或者页面已经过期时什么也不做 */
+	// 只重画当前页中的指定卡片。
 	function renderOne(id) {
 		if (view) slots.get(id)?.replaceChildren(build(id));
 	}
 
-	/** 换到另一个页面。草稿不受影响 */
 	function go(id) {
 		ui.page = id;
 		renderChrome();
@@ -1058,7 +1064,6 @@ export function client(boot) {
 		);
 	}
 
-	/** 没有设置数据可以显示时（载入中、过期、连不上）整个页面换成一张说明 */
 	function notice(title, message) {
 		app.replaceChildren(h("main", { class: "notice" }, logo(), h("h1", {}, title), h("p", {}, message)));
 	}
@@ -1079,6 +1084,7 @@ export function client(boot) {
 			syncBar();
 			return toast(result.error, "bad");
 		}
+		if (accountChanged(result)) ui.bridge = null;
 		const renamed = result.status?.accountDelivery === "pending" && (Object.hasOwn(draft, "AccountText") || Object.hasOwn(draft, "EnableAccount"));
 		view = result;
 		draft = {};
@@ -1090,6 +1096,7 @@ export function client(boot) {
 	}
 
 	function discard() {
+		ui.bridge = null;
 		draft = {};
 		ui.promptMode = {};
 		renderPage();
@@ -1098,7 +1105,7 @@ export function client(boot) {
 
 	// ---------- 操作 ----------
 
-	/** 把接口返回的运行信息放进 view，并重画受影响的卡片（不动设置项，不打断正在输入的内容） */
+	// 仅更新运行状态，保留草稿。
 	function applyRuntime(result) {
 		Object.assign(view, { status: result.status, config: result.config, stats: result.stats, history: result.history });
 		for (const id of ["hero", "stats", "takeover", "history"]) renderOne(id);
@@ -1108,9 +1115,10 @@ export function client(boot) {
 	async function reloadStatus() {
 		const result = await api("state");
 		if (result.ok && view) {
-			// 换号或撤销授权时，只丢弃旧账号的模型选择，其他未保存设置照常保留。
-			if (view.phonePlan?.activeId !== result.phonePlan?.activeId || (phoneAccount()?.enabled && !phoneAccount(result.phonePlan)?.enabled)) {
+			// 换号或撤销授权时清掉旧账号的模型选择和测试结果。
+			if (accountChanged(result)) {
 				delete draft.SiwcModel;
+				ui.bridge = null;
 				if (ui.sheet?.phone) closeSheet();
 				ui.testResult = null;
 				syncBar();
@@ -1121,6 +1129,7 @@ export function client(boot) {
 			if (phone()) {
 				renderOne("model");
 				renderOne("test");
+				renderOne("image");
 			}
 		} else if (view) toast(result.error, "bad");
 	}
@@ -1175,6 +1184,7 @@ export function client(boot) {
 		if (!(await ask("恢复为" + source.name, "清掉面板里保存的设置，" + source.reset + "？\n自定义服务商会保留。", { confirm: "恢复", danger: true }))) return;
 		const result = await api("reset");
 		if (!result.ok) return toast(result.error, "bad");
+		ui.bridge = null;
 		view = result;
 		draft = {};
 		ui.promptMode = {};
@@ -1190,7 +1200,6 @@ export function client(boot) {
 		layer.querySelector(".sheet-mask")?.remove();
 	}
 
-	/** 从底部弹出一层（点遮罩或「取消」收起），返回放内容的容器 */
 	function openSheet(title) {
 		const body = h("div", { class: "sheet-body" });
 		const mask = h(
@@ -1208,10 +1217,7 @@ export function client(boot) {
 		return body;
 	}
 
-	/**
-	 * 向服务商取模型列表，弹出来让用户点选。
-	 * 选对话模型时，名字看起来不是对话的（嵌入、语音、画图……）默认藏起来，列表最后有一行可以展开。
-	 */
+	// 对话模型列表默认隐藏非对话模型。
 	async function pickModel(target) {
 		const name = target === "image" ? "ImageModel" : modelName(provider());
 		const sheet = { target, query: "", models: [], hidden: [], showAll: false, phone: target === "chat" && phone() };
@@ -1304,7 +1310,6 @@ export function client(boot) {
 		fill();
 	}
 
-	/** 添加服务商：弹出模板列表，点一个就照它新建一份自定义服务商（还只是草稿，点「保存」才写入） */
 	function openTemplates() {
 		ui.sheet = { target: "templates" };
 		const body = openSheet("添加服务商");
@@ -1329,7 +1334,7 @@ export function client(boot) {
 		}
 	}
 
-	/** 照模板新建一份自定义服务商，并选用它；名字和已有的重复时加个序号 */
+	// 按模板添加并选中，重名时追加序号。
 	function addCustom(template) {
 		const ids = idsOf(val);
 		closeSheet();
@@ -1347,7 +1352,7 @@ export function client(boot) {
 		renderPage();
 	}
 
-	/** 删除一份自定义服务商：先问一句；只是改草稿（把它从编号清单里去掉），点「保存」才真的删（它的设置、密钥由保存时一起清掉） */
+	// 删除只改草稿，保存后才清掉服务商设置。
 	async function deleteCustom(id) {
 		const name = customItem(id, val).label;
 		if (!(await ask("删除服务商", "把「" + name + "」从列表里去掉？\n点「保存」后才真的删除，点「放弃」可以恢复。", { confirm: "删除", danger: true }))) return;

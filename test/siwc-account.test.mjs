@@ -6,7 +6,7 @@ import { saveSettings } from "../src/settings.mjs";
 import { registerPhonePlan } from "../src/siwc/runtime.mjs";
 import { argString } from "./helpers.mjs";
 
-const label = "ChatGPT 订阅 · 本机";
+const label = "ChatGPT 订阅";
 const accountLabel = "A*** 01";
 const account = { id: "opaque-local-id", label: accountLabel, signedIn: true, enabled: true };
 registerPhonePlan({ status: () => ({ activeId: account.id, accounts: [account] }) });

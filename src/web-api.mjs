@@ -15,7 +15,8 @@ import { describeEntry, describeTest } from "./panel.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS, resolveProviderName } from "./providers.mjs";
 import { clearSettings, loadArgs, readSettings, saveSettings } from "./settings.mjs";
 import { isSettingName, normalizeValues } from "./settings-rules.mjs";
-import { phoneModelKey, phonePlan } from "./siwc/runtime.mjs";
+import { runImageJob } from "./siwc/image-bridge.mjs";
+import { normalizeImageOrigin, phoneModelKey, phonePlan } from "./siwc/runtime.mjs";
 import { readState, recordTest, resetStats } from "./state.mjs";
 import { testModel } from "./test-model.mjs";
 import { THINKING_CATALOG } from "./thinking.mjs";
@@ -91,7 +92,12 @@ export function buildView() {
 	const values = {};
 	const secrets = {};
 	const phoneStatus = phonePlan?.status();
-	const hidden = name => phonePlan && Object.hasOwn(CODEX_DEFAULTS, name);
+	const hidden = name => phonePlan ? Object.hasOwn(CODEX_DEFAULTS, name) : name.startsWith("ImageBridge");
+	if (globalThis.__SIRI_LLM_SIWC__ !== false && phonePlan) {
+		values.ImageBridgeEnabled = args.ImageBridgeEnabled === "1" ? "1" : "0";
+		values.ImageBridgeURL = args.ImageBridgeURL || "";
+		secrets.ImageBridgeKey = args.ImageBridgeKey ? { hint: "" } : null;
+	}
 	const saved = Object.keys(readSettings()).filter(name => !name.startsWith(phoneModelKey()) && !hidden(name));
 	if (phoneStatus) {
 		const selected = phoneStatus.activeId && args[phoneModelKey(phoneStatus.activeId)];
@@ -179,6 +185,10 @@ export function buildView() {
 
 /** 更换地址时必须重新配对，防止模型列表、测试或保存后把原密钥转发给另一台机器。 */
 function checkPairing(current, set, remove = []) {
+	if (globalThis.__SIRI_LLM_SIWC__ !== false && current.ImageBridgeKey && !Object.hasOwn(set, "ImageBridgeKey") && !remove.includes("ImageBridgeKey")) {
+		const after = remove.includes("ImageBridgeURL") ? "" : set.ImageBridgeURL ?? current.ImageBridgeURL;
+		if (normalizeImageOrigin(current.ImageBridgeURL) !== normalizeImageOrigin(after)) throw new ApiError("绘图桥接地址已变更，请重新填写配对密钥或清除原密钥。");
+	}
 	if (!current.CodexKey || Object.hasOwn(set, "CodexKey") || remove.includes("CodexKey")) return;
 	const before = current.CodexURL ?? "";
 	const after = remove.includes("CodexURL") ? "" : set.CodexURL ?? before;
@@ -325,8 +335,8 @@ async function availableModels(accountId) {
  * @param {{values?:object,prompt?:string}} body values 是草稿；prompt 是画图的描述，不填就画一只小企鹅
  * @returns {Promise<object>} { ok, label, model, ms, mime, width, height, size, b64 | error }
  */
-async function draw({ values, prompt }) {
-	const args = draftArgs(values);
+async function draw({ values, prompt, operation, accountId }) {
+	const args = draftArgs(values, accountId);
 	const image = resolveImageConfig(args);
 	if (!image) return { ok: false, error: "还没有选绘图的服务商。" };
 	if (!image.ok) return { ok: false, error: plain(image.error) };
@@ -334,6 +344,13 @@ async function draw({ values, prompt }) {
 	const started = Date.now();
 	const base = { label: image.label, model: image.model };
 	try {
+		if (globalThis.__SIRI_LLM_SIWC__ !== false && image.provider === "image-bridge") {
+			checkPhoneAccount(accountId);
+			const result = await runImageJob(image, accountId, { operation, prompt: text }, 45);
+			checkPhoneAccount(accountId);
+			return { ok: true, ...base, ms: Date.now() - started, ...result };
+		}
+		if (operation != null) throw new ApiError("请先选择 ChatGPT 订阅。");
 		const bytes = await generateImage(image, text, { timeout: WAIT.draw, ...(args.Policy && { policy: args.Policy }) });
 		// 和 Siri 里画图走同样的检查，面板上能看到的才是真正能用的
 		const info = inspectImage(bytes);

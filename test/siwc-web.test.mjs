@@ -25,7 +25,7 @@ test("仅注册本机宿主后显示订阅入口，刷新不丢草稿，测试�
 	const panel = await openPanel({ args: { Provider: "openai", OpenAIKey: "unused-secret", ImageProvider: "openai", WebSearch: "1" } });
 	assert.ok(!buildView().providers.some(p => p.id === "codex"));
 	const names = panel.select("对话模型", "服务商").children.map(option => option.textContent);
-	assert.deepEqual(names.filter(name => name.includes("ChatGPT")), ["ChatGPT", "ChatGPT 订阅 · 本机"]);
+	assert.deepEqual(names.filter(name => name.includes("ChatGPT")), ["ChatGPT", "ChatGPT 订阅"]);
 	panel.choose(panel.select("对话模型", "服务商"), "siwc");
 	assert.deepEqual(panel.labels("对话模型"), ["服务商", "当前账号", "订阅状态", "模型"]);
 	assert.ok(!panel.titles().includes("绘图"));
@@ -192,7 +192,7 @@ test("本机订阅按需联网和识图，账号名预览随模板、固定名�
 	const panel = await openPanel({ args: { Provider: "siwc", AccountText: "{model} · {balance}" } });
 	const preview = () => panel.value("通用", "显示预览");
 	const type = text => panel.type(panel.input("通用", "账号名"), text);
-	assert.equal(panel.heroValue("设置页账号名"), "ChatGPT 订阅 · 本机");
+	assert.equal(panel.heroValue("设置页账号名"), "ChatGPT 订阅");
 	assert.equal(panel.heroValue("账号接口"), "等待重新取名");
 	assert.match(panel.section("通用").textContent, /重新登录千问/);
 	assert.ok(!panel.hasHeroRow("余额"));
@@ -202,10 +202,10 @@ test("本机订阅按需联网和识图，账号名预览随模板、固定名�
 	assert.match(panel.activeNote("Siri 对话")[0], /带图追问/);
 	assert.ok(!panel.expand("视觉智能提示词").textContent.includes("仅处理文字"));
 	assert.ok(panel.isOn("设置页账号名"));
-	assert.equal(preview(), "ChatGPT 订阅 · 本机");
+	assert.equal(preview(), "ChatGPT 订阅");
 	assert.match(panel.section("通用").textContent, /iOS 设置 → 千问/);
 	type("{provider} · {account} · {balance} · {model}");
-	assert.equal(preview(), "ChatGPT 订阅 · 本机 · A*** 01 · auto");
+	assert.equal(preview(), "ChatGPT 订阅 · A*** 01 · auto");
 	type("我的助手");
 	assert.equal(preview(), "我的助手");
 	panel.toggle("设置页账号名");

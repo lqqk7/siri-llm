@@ -1,6 +1,7 @@
 import { CODEX_DEFAULTS, CODEX_KEY_ERROR, CODEX_URL_ERROR, normalizeCodexURL, validPairingKey } from "./codex.mjs";
 import { IMAGE_PROVIDERS, TIMEOUT, normalizeRelayURL } from "./config.mjs";
 import { FORMATS, MAX_CUSTOM, TOKEN_FIELDS, VISION_MODES, isCustomId, parseBody, parseCustomName, parseHeaders, parseProviderId } from "./custom.mjs";
+import { normalizeImageOrigin, validImageKey } from "./siwc/runtime.mjs";
 import { FEATURES } from "./features.mjs";
 import { PROVIDERS, resolveProviderName } from "./providers.mjs";
 
@@ -222,6 +223,11 @@ const CUSTOM_RULES = {
  */
 function ruleOf(name) {
 	if (PROVIDERS.siwc && Object.hasOwn(CODEX_DEFAULTS, name)) return undefined;
+	if (globalThis.__SIRI_LLM_SIWC__ !== false && PROVIDERS.siwc) {
+		if (name === "ImageBridgeEnabled") return toggle;
+		if (name === "ImageBridgeURL") return raw => !raw.trim() || normalizeImageOrigin(raw) ? ok(normalizeImageOrigin(raw)) : fail("绘图桥接只填 HTTPS 域名及可选端口，不能带路径。");
+		if (name === "ImageBridgeKey") return raw => !raw.trim() || validImageKey(raw.trim()) ? ok(raw.trim()) : fail("请填写 43 位绘图配对密钥。");
+	}
 	if (name === "SiwcModel" && PROVIDERS.siwc) return raw => /^[\w.-][\w.:-]{0,127}$/.test(raw) ? ok(raw) : fail("请从本机订阅列表选择模型。");
 	if (Object.hasOwn(RULES, name)) return RULES[name];
 	const custom = parseCustomName(name);
