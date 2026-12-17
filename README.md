@@ -17,7 +17,11 @@
 
 > 本仓库基于 baby 的 [SirilLM/siri-llm](https://github.com/SirilLM/siri-llm) 开发，新增了 **ChatGPT 订阅** 服务商。
 
-## 使用 ChatGPT 订阅
+## 在 iPhone 上直接使用 ChatGPT 订阅（Surge 测试版）
+
+[免证书登录测试模块](https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/Siri.LLM.LoginOnly.sgmodule)可以在 iPhone 独立登录，按需续期并测试一次文字问答。无需 Mac 或自建服务器。接管 Siri 仍需完整版及原项目的 HTTPS 解密设置。请按[安装与验证步骤](docs/SURGE-LOGIN.md)分阶段测试。
+
+## 通过 Mac 使用 ChatGPT 订阅
 
 在 Mac 上通过官方 Codex 登录 ChatGPT，Siri 就能使用订阅中的 Codex 额度回答文字问题、追问和撰写。原有「ChatGPT」选项继续使用 OpenAI API。订阅模式不会自动切换为 API 计费。
 
