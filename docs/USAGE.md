@@ -4,7 +4,7 @@
 
 Surge、Loon、Quantumult X、Stash、Shadowrocket 通用：把 Siri 的通用问答和画图（原本转给千问）改成用你自己的大模型。原有 API 模式无需额外服务器。
 
-**[ChatGPT 订阅模式](CHATGPT.md)** 使用 Mac 上的 Codex 登录和本地桥接。以下 API 密钥、绘图和搜索说明适用于原有服务商。
+iPhone 上可通过 [Surge 本机登录](SURGE-LOGIN.md)使用 ChatGPT 订阅，也可选用 [Mac 桥接](CHATGPT.md)。以下 API 密钥、绘图和搜索说明适用于原有服务商。
 
 支持 Grok、Claude、GPT、Gemini、DeepSeek，以及任何 OpenAI 兼容或 Claude 格式的中转；还可以在设置面板里添加任意多份[自定义服务商](#自定义服务商)（OpenAI 兼容、OpenAI Responses、Claude 格式、Azure OpenAI，常用服务有模板，不用自己查地址）。密钥和模型名可以在模块参数里填，也可以在手机浏览器里打开的[设置面板](#设置面板)里改和测试；状态看 Surge 面板。脚本基于 [util](https://github.com/NSNanoCat/util)（`fetch` / `done` / `Storage` / `Console` / `time`）。
 

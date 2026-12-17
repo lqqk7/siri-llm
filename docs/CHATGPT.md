@@ -1,4 +1,6 @@
-# 用 ChatGPT 订阅回答 Siri
+# 通过 Mac 桥接让 ChatGPT 订阅回答 Siri
+
+仅在 iPhone 上使用 Surge 时，可直接选择[本机订阅登录](SURGE-LOGIN.md)。下面的安装和配对步骤只适用于 Mac 桥接。
 
 这个 Fork 添加了「ChatGPT 订阅」服务商。Mac 上的官方 Codex CLI 负责登录和生成回答，使用当前 ChatGPT 账号可用的 Codex 额度。订阅和组织权限决定可用性。原来的「ChatGPT」仍使用 OpenAI API，按 API 计费。两种模式各自保存设置，订阅登录失效不会自动改走 API。
 

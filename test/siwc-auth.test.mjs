@@ -272,3 +272,24 @@ test("无法保存授权时终止登录，存储异常不泄露账号数据", as
 		assert.equal(f.requests.length, 0);
 	}
 });
+
+test("跨过一小时后冷启动不主动联网，首次提问自动续期，后续请求使用轮换后的授权", async () => {
+	const f = fixture();
+	const { activeId } = await f.login();
+	const grant = new URLSearchParams(f.requests[0].body);
+	f.tick(65 * 60 * 1000);
+	const cold = createAuth(f.deps);
+	assert.equal(cold.status().activeId, activeId);
+	assert.equal(f.requests.length, 1);
+	f.replies = () => response(tokens("rotated"));
+	assert.equal(await cold.access(), "private-access-rotated");
+	assert.equal(await createAuth(f.deps).access(), "private-access-rotated");
+	assert.equal(f.requests.length, 2);
+	const renewal = new URLSearchParams(f.requests[1].body);
+	assert.equal(renewal.get("client_id"), grant.get("client_id"));
+	assert.equal(renewal.get("grant_type"), "refresh_token");
+	assert.equal(renewal.get("refresh_token"), "private-refresh-1");
+	assert.equal(renewal.has("scope"), false);
+	assert.equal(renewal.get("resource"), grant.get("resource"));
+	assert.doesNotMatch(JSON.stringify(f.data()), /private-(?:refresh|access|id)-1/);
+});

@@ -17,7 +17,11 @@
 
 > This fork of [SirilLM/siri-llm](https://github.com/SirilLM/siri-llm) by baby adds a **ChatGPT subscription** option.
 
-## ChatGPT subscription
+## ChatGPT subscription on iPhone (Surge beta)
+
+Use the [login-only module](Siri.LLM.LoginOnly.sgmodule) to sign in through OpenAI and run a single text check on your iPhone. No Mac, relay server, or certificate is required for this check. The [full module](Siri.LLM.SurgeLogin.sgmodule) adds Siri integration using the original Qianwen HTTPS interception. Enable only one module at a time. See the [setup and recovery guide in Chinese](docs/SURGE-LOGIN.md).
+
+## ChatGPT subscription via the Mac bridge
 
 On a Mac with Node.js 20.3+ and the [official Codex CLI](https://developers.openai.com/codex/auth/), run these commands from the project directory.
 
