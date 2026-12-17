@@ -1,3 +1,4 @@
+import { CODEX_DEFAULTS } from "./codex.mjs";
 import { customProviderId, parseProviderId } from "./custom.mjs";
 import { GEMINI_ROOT } from "./urls.mjs";
 
@@ -72,6 +73,7 @@ export const PROVIDERS = {
 		// gpt-image 系列默认返回很大的 PNG，改成 JPEG 才放得进 Surge 的本地存储
 		image: { model: "gpt-image-2.6-flare", body: model => (model.startsWith("gpt-image") ? { output_format: "jpeg" } : {}) },
 	},
+	codex: { label: "ChatGPT 订阅", arg: "Codex", format: "openai", baseURL: CODEX_DEFAULTS.CodexURL, model: CODEX_DEFAULTS.CodexModel, vision: false, site: "https://chatgpt.com" },
 	gemini: {
 		label: "Gemini",
 		arg: "Gemini",

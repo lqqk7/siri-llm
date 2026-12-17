@@ -1,11 +1,16 @@
 {
 	"name": "siri-llm",
-	"version": "1.7.0",
+	"version": "1.7.0-subscription.1",
 	"private": true,
-	"description": "Surge / Loon / Quantumult X / Stash / Shadowrocket 通用：把 Siri 的通用问答改用你自己的大模型（Grok / Claude / GPT / Gemini / DeepSeek / OpenAI 兼容中转）",
+	"description": "Surge / Loon / Quantumult X / Stash / Shadowrocket 通用：把 Siri 的通用问答改用你自己的大模型（Grok / Claude / ChatGPT 订阅 / GPT / Gemini / DeepSeek / OpenAI 兼容中转）",
 	"type": "module",
 	"scripts": {
 		"build": "node build.mjs",
+		"chatgpt:login": "node bridge/cli.mjs login",
+		"chatgpt:status": "node bridge/cli.mjs status",
+		"chatgpt:pair": "node bridge/cli.mjs pair",
+		"chatgpt:start": "node bridge/cli.mjs start",
+		"chatgpt:smoke": "node dev/chatgpt-smoke.mjs",
 		"dev": "node dev/panel-server.mjs",
 		"test": "node --test \"test/*.test.mjs\""
 	},

@@ -191,7 +191,7 @@ async function converse(cfg, messages, started) {
 		return failure(cfg, reasonOf(error), imageHint(error));
 	}
 	const drawCall = reply.toolCalls.find(item => item.name === IMAGE_TOOL.name);
-	if (drawCall) return drawImage(cfg, messages, drawCall, reply.text, left);
+	if (canDraw && drawCall) return drawImage(cfg, messages, drawCall, reply.text, left);
 	if (split && reply.toolCalls.some(item => item.name === SEARCH_TOOL.name)) {
 		if (left() < MIN_SECONDS) return reply.text.trim() ? { ok: true, kind: "text", text: reply.text.trim() } : fail(`等待时间不够了，请在${PARAMS}里把 Timeout 调大一些。`);
 		log.info("联网意图：本次改用服务端联网搜索");

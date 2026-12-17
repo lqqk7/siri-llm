@@ -2,6 +2,7 @@ import { describeAccount } from "./account.mjs";
 import { ARGUMENTS } from "./arguments.mjs";
 import { cachedBalance, getBalance, supportsBalance } from "./balance.mjs";
 import { bytesToBase64 } from "./bytes.mjs";
+import { CODEX_DEFAULTS, normalizeCodexURL } from "./codex.mjs";
 import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
 import { TIMEOUT, defaultSystemPrompt, maskKey, resolveConfig, resolveImageConfig } from "./config.mjs";
 import { USER_AGENT } from "./constants.mjs";
@@ -49,8 +50,8 @@ export class ApiError extends Error {
  */
 const plain = text => text.replace(/\uff08[A-Za-z]+\uff09/g, "");
 
-/** 每个参数的默认值（来自模块参数表） */
-const DEFAULTS = Object.fromEntries(ARGUMENTS.map(({ name, value }) => [name, value]));
+/** 共享模块参数和仅限本机的订阅配对设置。 */
+const DEFAULTS = { ...Object.fromEntries(ARGUMENTS.map(({ name, value }) => [name, value])), ...CODEX_DEFAULTS };
 /** 存密钥的那些参数：值不会出现在任何响应里 */
 const SECRET_NAMES = new Set(Object.values(PROVIDERS).map(({ arg }) => `${arg}Key`));
 
@@ -88,7 +89,7 @@ export function buildView() {
 	const state = readState();
 	const values = {};
 	const secrets = {};
-	for (const { name, value } of ARGUMENTS) {
+	for (const [name, value] of Object.entries(DEFAULTS)) {
 		if (SECRET_NAMES.has(name)) {
 			const key = (args[name] ?? "").replace(/^Bearer\s+/i, "");
 			// 只给前端「有没有填」和遮住的样子；太短的密钥连遮住的样子也不给
@@ -159,6 +160,14 @@ export function buildView() {
 	};
 }
 
+/** 更换地址时必须重新配对，防止模型列表、测试或保存后把原密钥转发给另一台机器。 */
+function checkPairing(current, set, remove = []) {
+	if (!current.CodexKey || Object.hasOwn(set, "CodexKey") || remove.includes("CodexKey")) return;
+	const before = current.CodexURL ?? "";
+	const after = remove.includes("CodexURL") ? "" : set.CodexURL ?? before;
+	if (normalizeCodexURL(before) !== normalizeCodexURL(after)) throw new ApiError("Mac 地址已变更，请重新填写配对密钥，或先清除原密钥。");
+}
+
 /**
  * 把面板里还没保存的修改盖在当前设置上，得到「现在保存会是什么样」的参数。
  * @param {unknown} values 草稿：名称 → 用户填的文字
@@ -168,7 +177,9 @@ export function buildView() {
 function draftArgs(values) {
 	const { values: clean, errors } = normalizeValues(values ?? {});
 	if (errors.length > 0) throw new ApiError(errors.map(item => item.error).join("\n"));
-	return { ...loadArgs(), ...clean };
+	const current = loadArgs();
+	checkPairing(current, clean);
+	return { ...current, ...clean };
 }
 
 /**
@@ -200,6 +211,7 @@ function save({ set = {}, remove = [] }) {
 	const { values, errors } = normalizeValues(set);
 	if (errors.length > 0) throw new ApiError(errors.map(item => item.error).join("\n"));
 	if (!Array.isArray(remove) || remove.some(name => !isSettingName(name))) throw new ApiError("要恢复的设置项不对。");
+	checkPairing(readSettings(), values, remove);
 	saveSettings({ set: values, remove });
 	return buildView();
 }

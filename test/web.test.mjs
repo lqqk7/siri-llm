@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
 import { surge } from "./surge-global.mjs";
-import { ENTRY_PATH, OAUTH_HOST, PANEL_PATH, PATTERNS } from "../src/constants.mjs";
+import { ENTRY_PATH, OAUTH_HOST, PANEL_HOST, PANEL_PATH, PATTERNS } from "../src/constants.mjs";
 import { readSettings } from "../src/settings.mjs";
 import { route, run } from "../src/web.mjs";
 import { TOKEN_TTL } from "../src/web-auth.mjs";
 import { argString, startFakeProvider } from "./helpers.mjs";
 
-const ORIGIN = `https://${OAUTH_HOST}`;
+const ENTRY_ORIGIN = `https://${OAUTH_HOST}`;
+const ORIGIN = `https://${PANEL_HOST}`;
 const TOKEN_KEY = "SiriLLMPanelToken";
 let entryLocation = "";
 
@@ -20,7 +21,7 @@ let entryLocation = "";
  */
 async function call(path, { method = "GET", headers = {}, body, argument = "" } = {}) {
 	surge.done.length = 0;
-	globalThis.$request = { url: `${ORIGIN}${path}`, method, headers, body };
+	globalThis.$request = { url: `${path.startsWith(ENTRY_PATH) ? ENTRY_ORIGIN : ORIGIN}${path}`, method, headers, body };
 	globalThis.$argument = argument;
 	await run();
 	assert.equal(surge.done.length, 1, "每次只调用一次 $done");
@@ -38,8 +39,8 @@ const post = (token, action, body = {}, { headers = {}, argument } = {}) =>
 
 test("route：入口、面板页（带令牌）、接口（带操作名）、其余都是 missing", () => {
 	const cases = [
-		[`${ORIGIN}${ENTRY_PATH}`, { kind: "entry" }],
-		[`${ORIGIN}${ENTRY_PATH}?lang=zh&x=1`, { kind: "entry" }],
+		[`${ENTRY_ORIGIN}${ENTRY_PATH}`, { kind: "entry" }],
+		[`${ENTRY_ORIGIN}${ENTRY_PATH}?lang=zh&x=1`, { kind: "entry" }],
 		[`${ORIGIN}${PANEL_PATH}`, { kind: "page", token: "" }],
 		[`${ORIGIN}${PANEL_PATH}?t=0a1b2c`, { kind: "page", token: "0a1b2c" }],
 		[`${ORIGIN}${PANEL_PATH}?x=1&t=ff00&y=2`, { kind: "page", token: "ff00" }],
@@ -51,9 +52,9 @@ test("route：入口、面板页（带令牌）、接口（带操作名）、其
 		[`${ORIGIN}${PANEL_PATH}api/clear-stats`, { kind: "api", action: "clear-stats" }],
 		[`${ORIGIN}${PANEL_PATH}api/`, { kind: "api", action: "" }],
 		[`${ORIGIN}${PANEL_PATH}api/a/b`, { kind: "api", action: "a/b" }],
-		[`${ORIGIN}${ENTRY_PATH}/`, { kind: "missing" }],
-		[`${ORIGIN}${ENTRY_PATH}x`, { kind: "missing" }],
-		[`${ORIGIN}/gateway/oauth2/me`, { kind: "missing" }],
+		[`${ENTRY_ORIGIN}${ENTRY_PATH}/`, { kind: "missing" }],
+		[`${ENTRY_ORIGIN}${ENTRY_PATH}x`, { kind: "missing" }],
+		[`${ENTRY_ORIGIN}/gateway/oauth2/me`, { kind: "missing" }],
 		[`${ORIGIN}/siri-llm`, { kind: "missing" }],
 		[`${ORIGIN}${PANEL_PATH}other`, { kind: "missing" }],
 		[`${ORIGIN}${PANEL_PATH}apix/state`, { kind: "missing" }],
@@ -61,19 +62,31 @@ test("route：入口、面板页（带令牌）、接口（带操作名）、其
 		["http://oauth2-open.qianwen.com/siri-llm/", { kind: "missing" }],
 		["", { kind: "missing" }],
 		["not a url", { kind: "missing" }],
+		[`${ENTRY_ORIGIN}${PANEL_PATH}api/save`, { kind: "missing" }],
+		[`${ORIGIN}${ENTRY_PATH}`, { kind: "missing" }],
 	];
 	for (const [url, expected] of cases) assert.deepEqual(route(url), expected, url);
 });
 
 test("模块的拦截规则放行的地址，路由都认得：路由认得的地址一定会被模块转发给脚本", () => {
 	const pattern = new RegExp(PATTERNS.web);
-	for (const url of [`${ORIGIN}${ENTRY_PATH}`, `${ORIGIN}${ENTRY_PATH}?a=1`, `${ORIGIN}${PANEL_PATH}`, `${ORIGIN}${PANEL_PATH}?t=ab`, `${ORIGIN}${PANEL_PATH}api/state`, `${ORIGIN}${PANEL_PATH}api/a/b`]) {
+	for (const url of [`${ENTRY_ORIGIN}${ENTRY_PATH}`, `${ENTRY_ORIGIN}${ENTRY_PATH}?a=1`, `${ORIGIN}${PANEL_PATH}`, `${ORIGIN}${PANEL_PATH}?t=ab`, `${ORIGIN}${PANEL_PATH}api/state`, `${ORIGIN}${PANEL_PATH}api/a/b`]) {
 		assert.ok(pattern.test(url), `规则没放行 ${url}`);
 		assert.notEqual(route(url).kind, "missing", url);
 	}
 	// 不该拦的地址：千问自己的接口
-	for (const url of [`${ORIGIN}/gateway/oauth2/me`, `${ORIGIN}/gateway/oauth/token`, `${ORIGIN}${ENTRY_PATH}/x`, `${ORIGIN}/siri-llm`, "https://prod-yabuli.qianwen.com/siri-llm/", `http://${OAUTH_HOST}${ENTRY_PATH}`]) {
+	for (const url of [`${ENTRY_ORIGIN}${PANEL_PATH}api/save`, `${ORIGIN}${ENTRY_PATH}`, `${ENTRY_ORIGIN}/gateway/oauth2/me`, `${ENTRY_ORIGIN}/gateway/oauth/token`, `${ENTRY_ORIGIN}${ENTRY_PATH}/x`, `${ORIGIN}/siri-llm`, "https://prod-yabuli.qianwen.com/siri-llm/", `http://${OAUTH_HOST}${ENTRY_PATH}`]) {
 		assert.ok(!pattern.test(url), `规则不该放行 ${url}`);
+	}
+});
+
+test("设置凭据只能提交给保留域的本地面板", () => {
+	assert.equal(PANEL_HOST, "siri-llm.invalid");
+	const pattern = new RegExp(PATTERNS.web);
+	for (const host of [OAUTH_HOST, "example.com", "siri-llm.invalid.example.com", "siri-llm.invalid@other.local"]) {
+		const url = "https://" + host + PANEL_PATH + "api/save";
+		assert.equal(pattern.test(url), false);
+		assert.equal(route(url).kind, "missing");
 	}
 });
 

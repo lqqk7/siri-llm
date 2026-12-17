@@ -1,3 +1,4 @@
+import { CODEX_KEY_ERROR, CODEX_URL_ERROR, normalizeCodexURL, validPairingKey } from "./codex.mjs";
 import { IMAGE_PROVIDERS, TIMEOUT, normalizeRelayURL } from "./config.mjs";
 import { FORMATS, MAX_CUSTOM, TOKEN_FIELDS, VISION_MODES, isCustomId, parseBody, parseCustomName, parseHeaders, parseProviderId } from "./custom.mjs";
 import { FEATURES } from "./features.mjs";
@@ -97,6 +98,12 @@ const RULES = {
 		const name = resolveProviderName(raw);
 		return name ? ok(name) : fail(`不认识的服务商：${raw.trim()}`);
 	},
+	CodexURL: raw => {
+		const line = singleLine(raw, "Mac 地址", LIMIT.url);
+		if (line.error) return line;
+		const url = normalizeCodexURL(line.value);
+		return url ? ok(url) : fail(CODEX_URL_ERROR);
+	},
 	RelayURL: raw => {
 		const line = singleLine(raw, "中转地址", LIMIT.url);
 		if (line.error || !line.value) return line;
@@ -163,6 +170,12 @@ for (const { arg, label } of Object.values(PROVIDERS)) {
 	RULES[`${arg}Model`] = model(`${label} 的模型名称`);
 }
 
+RULES.CodexKey = raw => {
+	const value = raw.trim();
+	return !value || validPairingKey(value) ? ok(value) : fail(CODEX_KEY_ERROR);
+};
+RULES.CodexModel = raw => (!raw.trim() || raw.trim() === "auto" ? ok("auto") : fail("ChatGPT 订阅仅支持 auto。"));
+
 /**
  * 自定义服务商里每一项设置的规则（名字是 Custom_<编号>_<项>，项见 custom.mjs 的 CUSTOM_FIELDS）。
  * 这些设置没有对应的模块参数，只存在设置面板里。
@@ -213,7 +226,7 @@ function ruleOf(name) {
 	return custom ? CUSTOM_RULES[custom.field] : undefined;
 }
 
-/** 面板里可以保存的固定设置项（和模块参数同名，另外加上自定义服务商的编号清单 CustomIds） */
+/** 面板里可以保存的固定设置项（含面板独有的配对设置和自定义服务商编号清单） */
 export const SETTING_NAMES = Object.freeze(Object.keys(RULES));
 
 /**

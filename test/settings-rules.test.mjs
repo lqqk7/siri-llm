@@ -10,8 +10,8 @@ function check(name, raw) {
 	return errors.length ? { error: errors[0].error } : { value: values[name] };
 }
 
-test("每个模块参数都有校验规则，每条规则也都对应一个模块参数；只有 CustomIds（自定义服务商的编号清单，没法写进模块参数）是面板独有的", () => {
-	assert.deepEqual([...SETTING_NAMES].sort(), [...ARGUMENTS.map(item => item.name), "CustomIds"].sort());
+test("所有模块参数、面板独有的订阅配对设置和自定义服务商编号清单都有校验规则", () => {
+	assert.deepEqual([...SETTING_NAMES].sort(), [...ARGUMENTS.map(item => item.name), "CustomIds", "CodexKey", "CodexURL", "CodexModel"].sort());
 });
 
 test("Provider：别名和大小写规范成内置名称；不认识的报错；空值保留", () => {

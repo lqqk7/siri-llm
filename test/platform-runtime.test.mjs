@@ -5,7 +5,7 @@ import vm from "node:vm";
 import { build } from "esbuild";
 import { bundleOptions } from "../bundle-options.mjs";
 import { bytesToBase64 } from "../src/bytes.mjs";
-import { ENTRY_PATH, OAUTH_HOST, PANEL_PATH, SIRI_HOST } from "../src/constants.mjs";
+import { ENTRY_PATH, OAUTH_HOST, PANEL_HOST, PANEL_PATH, SIRI_HOST } from "../src/constants.mjs";
 import { fakePng, joinDeltas, parseFrames, reply, siriBody, startFakeProvider, startUpstream } from "./helpers.mjs";
 import { createLoon, createQuantumultX, createShadowrocket, createStash } from "./platform-env.mjs";
 
@@ -128,11 +128,11 @@ test("Quantumult X：设置面板——「反馈与申诉」跳到面板，页�
 	const token = location.searchParams.get("t");
 	assert.match(token, /^[0-9a-f]{32}$/);
 
-	const page = await run(qx, "SiriLLM.web.js", { url: `${origin}${PANEL_PATH}?t=${token}`, method: "GET" });
+	const page = await run(qx, "SiriLLM.web.js", { url: `https://${PANEL_HOST}${PANEL_PATH}?t=${token}`, method: "GET" });
 	assert.equal(page.status, "HTTP/1.1 200 OK");
 	assert.ok(page.body.includes('"app":"Quantumult X"'));
 
-	const post = (action, body) => run(qx, "SiriLLM.web.js", { url: `${origin}${PANEL_PATH}api/${action}`, headers: { "x-siri-token": token, "sec-fetch-site": "same-origin" }, body: JSON.stringify(body) });
+	const post = (action, body) => run(qx, "SiriLLM.web.js", { url: `https://${PANEL_HOST}${PANEL_PATH}api/${action}`, headers: { "x-siri-token": token, "sec-fetch-site": "same-origin" }, body: JSON.stringify(body) });
 	const state = JSON.parse((await post("state", {})).body);
 	assert.equal(state.ok, true);
 	assert.equal(state.values.Provider, "grok");
@@ -167,7 +167,7 @@ async function saveThenReset(env) {
 	const origin = `https://${OAUTH_HOST}`;
 	const entry = await run(env, "SiriLLM.web.js", { url: `${origin}${ENTRY_PATH}`, method: "GET" });
 	const token = new URL(entry.response.headers.Location).searchParams.get("t");
-	const post = async (action, body) => JSON.parse((await run(env, "SiriLLM.web.js", { url: `${origin}${PANEL_PATH}api/${action}`, headers: { "x-siri-token": token, "sec-fetch-site": "same-origin" }, body: JSON.stringify(body) })).response.body);
+	const post = async (action, body) => JSON.parse((await run(env, "SiriLLM.web.js", { url: `https://${PANEL_HOST}${PANEL_PATH}api/${action}`, headers: { "x-siri-token": token, "sec-fetch-site": "same-origin" }, body: JSON.stringify(body) })).response.body);
 	assert.equal((await post("save", { set: { Timeout: "45" } })).ok, true);
 	assert.equal(JSON.parse(env.store.get("SiriLLMSettings")).Timeout, "45");
 	assert.equal((await post("reset", {})).ok, true);
@@ -245,7 +245,7 @@ test("Stash：首页磁贴和设置面板也读覆写参数，面板里没存过
 	const origin = `https://${OAUTH_HOST}`;
 	const entry = await run(stash, "SiriLLM.web.js", { url: `${origin}${ENTRY_PATH}`, method: "GET", argument });
 	const token = new URL(entry.response.headers.Location).searchParams.get("t");
-	const state = JSON.parse((await run(stash, "SiriLLM.web.js", { url: `${origin}${PANEL_PATH}api/state`, headers: { "x-siri-token": token, "sec-fetch-site": "same-origin" }, body: "{}", argument })).response.body);
+	const state = JSON.parse((await run(stash, "SiriLLM.web.js", { url: `https://${PANEL_HOST}${PANEL_PATH}api/state`, headers: { "x-siri-token": token, "sec-fetch-site": "same-origin" }, body: "{}", argument })).response.body);
 	assert.equal(state.values.RelayModel, "m");
 	assert.equal(state.values.EnableCompose, "0", "开关的 false 变成 0");
 	assert.deepEqual(state.saved, [], "覆写参数不算面板存下的设置");
@@ -280,7 +280,7 @@ test("设置面板页面带着各工具的名字：Loon、Stash、Shadowrocket �
 		const origin = `https://${OAUTH_HOST}`;
 		const entry = await run(env, "SiriLLM.web.js", { url: `${origin}${ENTRY_PATH}`, method: "GET" });
 		const token = new URL(entry.response.headers.Location).searchParams.get("t");
-		const page = await run(env, "SiriLLM.web.js", { url: `${origin}${PANEL_PATH}?t=${token}`, method: "GET" });
+		const page = await run(env, "SiriLLM.web.js", { url: `https://${PANEL_HOST}${PANEL_PATH}?t=${token}`, method: "GET" });
 		assert.ok(page.response.body.includes(`"app":"${name}"`), name);
 	}
 });
@@ -310,7 +310,7 @@ test("Shadowrocket：恢复设置写成空串（没有删除接口），读取�
 	const origin = `https://${OAUTH_HOST}`;
 	const entry = await run(rocket, "SiriLLM.web.js", { url: `${origin}${ENTRY_PATH}`, method: "GET" });
 	const token = new URL(entry.response.headers.Location).searchParams.get("t");
-	const postRaw = (action, body) => run(rocket, "SiriLLM.web.js", { url: `${origin}${PANEL_PATH}api/${action}`, headers: { "x-siri-token": token, "sec-fetch-site": "same-origin" }, body: JSON.stringify(body) });
+	const postRaw = (action, body) => run(rocket, "SiriLLM.web.js", { url: `https://${PANEL_HOST}${PANEL_PATH}api/${action}`, headers: { "x-siri-token": token, "sec-fetch-site": "same-origin" }, body: JSON.stringify(body) });
 
 	const saved = await postRaw("save", { set: { Timeout: "45" } });
 	assert.equal(JSON.parse(saved.response.body).ok, true);

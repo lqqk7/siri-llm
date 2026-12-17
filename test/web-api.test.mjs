@@ -57,7 +57,7 @@ test("state：服务商清单包含每家的默认模型、能不能画图、能
 	const { providers } = await api("state");
 	assert.deepEqual(
 		providers.map(item => item.id),
-		["grok", "claude", "openai", "gemini", "deepseek", "relay"],
+		["grok", "claude", "openai", "codex", "gemini", "deepseek", "relay"],
 	);
 	const by = id => providers.find(item => item.id === id);
 	assert.deepEqual(by("grok"), { id: "grok", label: "Grok", arg: "Grok", format: "responses", model: "grok-4.7", relay: false, balance: false, image: { model: "grok-imagine-image-2.0" } });

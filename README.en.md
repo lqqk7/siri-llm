@@ -15,7 +15,21 @@
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
-> Author: baby. Currently maintained by [SirilLM/siri-llm](<https://github.com/SirilLM/siri-llm>).
+> This fork of [SirilLM/siri-llm](https://github.com/SirilLM/siri-llm) by baby adds a **ChatGPT subscription** option.
+
+## ChatGPT subscription
+
+On a Mac with Node.js 20.3+ and the [official Codex CLI](https://developers.openai.com/codex/auth/), run these commands from the project directory.
+
+```bash
+npm run chatgpt:login
+npm run chatgpt:pair
+npm run chatgpt:start
+```
+
+Choose **ChatGPT 订阅** in the panel, enter the Mac URL and the pairing key, test, then save. Keep the Mac running. The bridge listens on loopback only. An iPhone needs a private HTTPS reverse proxy to the Mac. This mode uses the Codex allowance of the signed-in ChatGPT account for text, follow-ups and writing. It does not fall back to paid API calls. Image generation, vision and search are unavailable in subscription mode. See the [setup guide in Chinese](docs/CHATGPT.md).
+
+## Existing API providers
 
 Works with Surge, Loon, Quantumult X, Stash, and Shadowrocket: replace Siri's general Q&A and image generation with your own LLM—no server needed.
 
@@ -35,25 +49,25 @@ Enable MITM and trust the certificate first, then install for your tool.
 
 ### Surge/Egern Module
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.sgmodule
+https://raw.githubusercontent.com/lqqk7/siri-llm/main/Siri.LLM.sgmodule
 
 ### Loon Plugin
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.lpx
+https://raw.githubusercontent.com/lqqk7/siri-llm/main/Siri.LLM.lpx
 
 ### Quantumult X Remote Rewrite
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.quanx.conf
+https://raw.githubusercontent.com/lqqk7/siri-llm/main/Siri.LLM.quanx.conf
 
 ### Stash Override
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.stoverride
+https://raw.githubusercontent.com/lqqk7/siri-llm/main/Siri.LLM.stoverride
 
 Override arguments require Stash 5.0 or later.
 
 ### Shadowrocket Module
 
-https://raw.githubusercontent.com/SirilLM/siri-llm/main/Siri.LLM.shadowrocket.sgmodule
+https://raw.githubusercontent.com/lqqk7/siri-llm/main/Siri.LLM.shadowrocket.sgmodule
 
 Scripts use the WebView engine, requiring Shadowrocket 2.2.78 or later.
 
@@ -61,7 +75,7 @@ Surge and Stash scripts update once a day by default. To use a new version immed
 
 See [Usage](docs/USAGE.en.md) for parameters, image generation, custom providers, etc.; see [Development](docs/DEVELOPMENT.en.md) to build it yourself.
 
-> Verified on real devices: text answers and Visual Intelligence on Surge and Loon; follow-up chat and Gemini image generation syntax were tested by [@Rabbit-Spec](https://github.com/Rabbit-Spec) on iOS and Mac; Quantumult X remote rewrite import was tested by [@macdaox](https://github.com/macdaox) on a real device.
+> Upstream API mode verification on real devices covered text answers and Visual Intelligence on Surge and Loon; follow-up chat and Gemini image generation syntax were tested by [@Rabbit-Spec](https://github.com/Rabbit-Spec) on iOS and Mac; Quantumult X remote rewrite import was tested by [@macdaox](https://github.com/macdaox) on a real device.
 > Shadowrocket has no official module documentation; the implementation is based on official changelogs and the configuration [@lijedi](https://github.com/lijedi) got working on a real device. [@find-deer-by-dust](https://github.com/find-deer-by-dust) tested it on 2.2.93 and iOS 27.3: Siri conversation, Writing Tools, Visual Intelligence, the settings-page account name, image generation, and custom prompts were all taken over, and DeepSeek balance and web search work.
 > The rest—runtime after Quantumult X import, and Stash—was not tested on a real device; it was written based on packet captures, official docs, and automated tests. The settings panel has a new UI and has not yet been checked on a real device.
 

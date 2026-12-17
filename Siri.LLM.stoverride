@@ -1,11 +1,11 @@
 name: 'Siri 大模型'
-desc: '把 Siri 的通用问答和画图改成用你自己的大模型，写作工具和视觉智能也一并接管，每一项都能单独开关。支持 Grok / Claude / ChatGPT / Gemini / DeepSeek 和 OpenAI 兼容中转，设置面板里还能添加自己的服务商。密钥和模型名可以在覆写参数里填，也可以在设置面板里改：iOS 设置 > 千问 > 反馈与申诉。状态看首页的磁贴。'
+desc: '把 Siri 的通用问答和画图改成用你自己的大模型，写作工具和视觉智能也一并接管，每一项都能单独开关。支持 Grok / Claude / ChatGPT API / ChatGPT 订阅 / Gemini / DeepSeek 和 OpenAI 兼容中转，设置面板里还能添加自己的服务商。密钥和模型名可以在覆写参数里填，也可以在设置面板里改：iOS 设置 > 千问 > 反馈与申诉。状态看首页的磁贴。'
 author: 'baby'
-homepage: 'https://github.com/SirilLM/siri-llm'
-icon: 'https://raw.githubusercontent.com/SirilLM/siri-llm/main/icons/siri-llm.png'
+homepage: 'https://github.com/lqqk7/siri-llm'
+icon: 'https://raw.githubusercontent.com/lqqk7/siri-llm/main/icons/siri-llm.png'
 category: 'AI'
-date: '2026-12-18'
-version: '1.7.0'
+date: '2026-12-17'
+version: '1.7.0-subscription.1'
 arguments-version: 1
 arguments:
   Provider:
@@ -19,7 +19,9 @@ arguments:
       - value: 'claude'
         label: 'Claude（Anthropic）'
       - value: 'openai'
-        label: 'ChatGPT（OpenAI）'
+        label: 'ChatGPT（OpenAI API）'
+      - value: 'codex'
+        label: 'ChatGPT 订阅（请在设置面板配对 Mac）'
       - value: 'gemini'
         label: 'Gemini（Google）'
       - value: 'deepseek'
@@ -29,7 +31,7 @@ arguments:
   GrokKey:
     type: input
     title: '[Grok] 密钥'
-    description: '在官方开发者平台创建，网页版的订阅登录不能用。'
+    description: '在官方开发者平台创建。订阅配对密钥只在本机面板填写。'
   GrokModel:
     type: input
     title: '[Grok] 模型名称'
@@ -38,7 +40,7 @@ arguments:
   ClaudeKey:
     type: input
     title: '[Claude] 密钥'
-    description: '在官方开发者平台创建，网页版的订阅登录不能用。'
+    description: '在官方开发者平台创建。订阅配对密钥只在本机面板填写。'
   ClaudeModel:
     type: input
     title: '[Claude] 模型名称'
@@ -47,7 +49,7 @@ arguments:
   OpenAIKey:
     type: input
     title: '[ChatGPT] 密钥'
-    description: '在官方开发者平台创建，网页版的订阅登录不能用。'
+    description: '在官方开发者平台创建。订阅配对密钥只在本机面板填写。'
   OpenAIModel:
     type: input
     title: '[ChatGPT] 模型名称'
@@ -56,7 +58,7 @@ arguments:
   GeminiKey:
     type: input
     title: '[Gemini] 密钥'
-    description: '在官方开发者平台创建，网页版的订阅登录不能用。'
+    description: '在官方开发者平台创建。订阅配对密钥只在本机面板填写。'
   GeminiModel:
     type: input
     title: '[Gemini] 模型名称'
@@ -65,7 +67,7 @@ arguments:
   DeepSeekKey:
     type: input
     title: '[DeepSeek] 密钥'
-    description: '在官方开发者平台创建，网页版的订阅登录不能用。'
+    description: '在官方开发者平台创建。订阅配对密钥只在本机面板填写。'
   DeepSeekModel:
     type: input
     title: '[DeepSeek] 模型名称'
@@ -189,6 +191,7 @@ http:
     - prod-yabuli.qianwen.com
     - oauth2-open.qianwen.com
     - yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com
+    - siri-llm.invalid
   script:
     - match: '^https:\/\/prod-yabuli\.qianwen\.com\/v1\/sessions\/(?:[\w-]+\/)?responses(?:\?.*)?$'
       name: SiriLLM.request
@@ -208,7 +211,7 @@ http:
       binary-mode: true
       timeout: 30
       argument: '{"LogLevel":${args.LogLevel|json}}'
-    - match: '^https:\/\/oauth2-open\.qianwen\.com(?:\/gateway\/oauth\/banned(?:\?.*)?|\/siri-llm\/.*)$'
+    - match: '^https:\/\/(?:oauth2-open\.qianwen\.com\/gateway\/oauth\/banned(?:\?.*)?|siri-llm\.invalid\/siri-llm\/.*)$'
       name: SiriLLM.web
       type: request
       require-body: true
@@ -228,17 +231,17 @@ tiles:
 
 script-providers:
   SiriLLM.request:
-    url: https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.request.js
+    url: https://raw.githubusercontent.com/lqqk7/siri-llm/main/dist/SiriLLM.request.js
     interval: 86400
   SiriLLM.account:
-    url: https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.account.js
+    url: https://raw.githubusercontent.com/lqqk7/siri-llm/main/dist/SiriLLM.account.js
     interval: 86400
   SiriLLM.image:
-    url: https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.image.js
+    url: https://raw.githubusercontent.com/lqqk7/siri-llm/main/dist/SiriLLM.image.js
     interval: 86400
   SiriLLM.web:
-    url: https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.web.js
+    url: https://raw.githubusercontent.com/lqqk7/siri-llm/main/dist/SiriLLM.web.js
     interval: 86400
   SiriLLM.panel:
-    url: https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.panel.js
+    url: https://raw.githubusercontent.com/lqqk7/siri-llm/main/dist/SiriLLM.panel.js
     interval: 86400

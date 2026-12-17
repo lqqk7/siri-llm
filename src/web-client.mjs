@@ -110,6 +110,7 @@ export function client(boot) {
 			const response = await fetch("api/" + action, {
 				method: "POST",
 				credentials: "omit",
+				redirect: "error",
 				cache: "no-store",
 				headers: { "Content-Type": "application/json", "X-Siri-Token": boot.token },
 				body: JSON.stringify(body || {}),
@@ -366,7 +367,7 @@ export function client(boot) {
 		const item = savedProvider();
 		const key = view.secrets[keyName(item)];
 		const blank = item.relay ? "未填写（中转可以不填）" : item.custom ? "未填写（可以不填）" : "未填写";
-		const rows = item.missing ? [] : [staticRow("密钥", key ? "已填写" + (key.hint ? " " + key.hint : "") : blank, key || keyOptional(item) ? "" : "bad")];
+		const rows = item.missing ? [] : [staticRow(item.id === "codex" ? "配对密钥" : "密钥", key ? "已填写" + (key.hint ? " " + key.hint : "") : blank, key || keyOptional(item) ? "" : "bad")];
 		if (status.balanceSupported) rows.push(row(label("余额"), h("span", { class: "value" }, ui.balanceBusy ? "查询中……" : status.balance || "查不到"), linkButton("刷新", refreshBalance)));
 		rows.push(staticRow("设置页账号名", status.accountName));
 		rows.push(staticRow("绘图", config.image ? (config.image.ok ? config.image.label + SEP + config.image.model : config.image.error) : "未启用", config.image && !config.image.ok ? "bad" : ""));
@@ -592,6 +593,17 @@ export function client(boot) {
 		if (item.custom) return customCard(item);
 		const rows = [providerRow()];
 		if (item.missing) return group("对话模型", rows, "这个服务商已经删除了，请重新选一家。", MODEL_HINT);
+		if (item.id === "codex") {
+			rows.push(textRow({ title: "Mac 地址", name: "CodexURL", placeholder: "http://127.0.0.1:8765/v1" }));
+			rows.push(secretRow("配对密钥", item), clearKeyRow(item, "model"));
+			rows.push(row(label("模型"), grow(h("span", { class: "value" }, item.model)), linkButton("选择", () => pickModel("chat"))));
+			return group(
+				"对话模型",
+				rows,
+				"在 Mac 项目目录运行 npm run chatgpt:login 登录，再运行 npm run chatgpt:pair 获取配对密钥。用 npm run chatgpt:start 启动并保持 Mac 在线。\nMac 可用默认地址，iPhone 请填 Mac 的私网 HTTPS 地址。更换地址后需重新输入配对密钥。\n请勿粘贴 OpenAI API Key、密码或登录令牌。点「发送测试」验证成功后保存。",
+				"使用 ChatGPT 订阅中的 Codex 额度，支持文字对话和撰写，不支持画图、识图和联网搜索。",
+			);
+		}
 		if (item.relay) {
 			rows.push(textRow({ title: "地址", name: "RelayURL", placeholder: "https://example.com/v1" }));
 			rows.push(
@@ -618,7 +630,7 @@ export function client(boot) {
 		rows.push(thinking.slot);
 		rows.push(secretRow("密钥", item), clearKeyRow(item, "model"));
 		const thinkingNote = resolveThinkingSpec("chat", chatModel()).note;
-		const baseNote = item.relay ? "自己搭的中转不需要密钥时，密钥可以留空。\n地址写到 /v1 为止，只写域名会自动补上 /v1。" : "密钥在服务商的开发者平台创建。\n网页版订阅的登录用不了。";
+		const baseNote = item.relay ? "自己搭的中转不需要密钥时，密钥可以留空。\n地址写到 /v1 为止，只写域名会自动补上 /v1。" : "密钥在服务商的开发者平台创建。\n使用 ChatGPT 订阅请改选「ChatGPT 订阅」。";
 		return group("对话模型", rows, thinkingNote ? thinkingNote + "\n" + baseNote : baseNote, MODEL_HINT);
 	};
 
@@ -636,6 +648,7 @@ export function client(boot) {
 	const imageCard = () => {
 		const item = imageProvider();
 		const chat = provider();
+		if (chat.id === "codex") return null;
 		const rows = [selectRow({ title: "服务商", name: "ImageProvider", options: providerOptions("ImageProvider", [{ value: "", label: "不画图" }]), after: renderPage })];
 		if (item) {
 			const imgModel = () => val("ImageModel") || item.image.model || "";
@@ -716,7 +729,7 @@ export function client(boot) {
 
 	/** 三份提示词：每一类请求一份 */
 	const PROMPTS = {
-		SystemPrompt: { title: "Siri 对话提示词", builtin: () => (val("ImageProvider") ? view.builtin.draw : view.builtin.plain), notes: "每次提问，手机上的当前时间会自动附在最后。" },
+		SystemPrompt: { title: "Siri 对话提示词", builtin: () => (provider().id !== "codex" && val("ImageProvider") ? view.builtin.draw : view.builtin.plain), notes: "每次提问，手机上的当前时间会自动附在最后。" },
 		ComposePrompt: { title: "写作工具提示词", builtin: () => view.builtin.compose, notes: "给写作工具里的「撰写」用。\n输出格式的要求（正文加三条修改建议）会自动附在后面，不用写。\n每次请求，手机上的当前时间会自动附在最后。" },
 		VisionPrompt: { title: "视觉智能提示词", builtin: () => view.builtin.vision, notes: "给相机识图用，照片会连同提示词一起交给模型。\n每次请求，手机上的当前时间会自动附在最后。" },
 	};
@@ -768,7 +781,7 @@ export function client(boot) {
 						),
 						mode === "custom" ? areaRow({ value: val(name) || builtin, rows: 12, oninput: event => edit(name, event.target.value) }) : areaRow({ value: builtin, rows: 9, readonly: true }),
 					]),
-					foot((mode === "custom" ? "上面是内置提示词，可以直接在它的基础上改。\n全部删掉就等于用内置的。\n" : "这是内置提示词。想自己写，点上面的「自定义」。\n") + def.notes),
+					foot((mode === "custom" ? "上面是内置提示词，可以直接在它的基础上改。\n全部删掉就等于用内置的。\n" : "这是内置提示词。想自己写，点上面的「自定义」。\n") + (provider().id === "codex" ? "订阅模式仅处理文字，不附带设备时间和时区。" : def.notes)),
 				]
 			: [];
 		return h("section", { class: "card" + (open ? " open" : "") }, head, ...body);
@@ -781,6 +794,8 @@ export function client(boot) {
 	/** 一类接管：开关 + 说明（做什么、打开会怎样、关闭会怎样）+ 识别依据。当前的状态那一条会高亮 */
 	const featureCard = item => {
 		const on = featureOn(item);
+		if (provider().id === "codex" && item.id === "vision") item = { ...item, on: "打开：本机提示不支持识图，不上传照片。" };
+		if (provider().id === "codex" && item.id === "chat") item = { ...item, on: "打开：使用 ChatGPT 订阅回答文字问题。" };
 		return h(
 			"section",
 			{ class: "card" },
@@ -811,15 +826,17 @@ export function client(boot) {
 		].map(([value, text]) => ({ value, label: text }));
 		const rows = [
 			textRow({ title: "最多等待（秒）", name: "Timeout", placeholder: String(view.limits.timeout.default), numeric: true }),
-			textRow({ title: "回答长度上限", name: "MaxTokens", placeholder: "不限制", numeric: true }),
-			textRow({ title: "请求策略", name: "Policy", placeholder: "自动" }),
+			...(provider().id === "codex" ? [] : [
+				textRow({ title: "回答长度上限", name: "MaxTokens", placeholder: "不限制", numeric: true }),
+				textRow({ title: "请求策略", name: "Policy", placeholder: "自动" }),
+			]),
 			textRow({ title: "账号名", name: "AccountText", placeholder: "{model} · {balance}" }),
 			selectRow({ title: "日志等级", name: "LogLevel", options: levels, fallback: "WARN", after: () => {} }),
 		];
 		return group(
 			"通用",
 			rows,
-			"最多等待：要等模型写完才会显示，范围 " + view.limits.timeout.min + " 到 " + view.limits.timeout.max + "。\n请求策略：连不上时，填你的代理策略组名称。\n账号名：显示在 iOS 设置里千问的账号处。可以用 {provider} 服务商、{model} 模型名、{balance} 余额，用「 · 」隔开；某一段是空的就不显示。",
+			"最多等待：要等模型写完才会显示，范围 " + view.limits.timeout.min + " 到 " + view.limits.timeout.max + "。\n" + (provider().id === "codex" ? "连接 Mac 使用直连，桥接最多等待 55 秒。\n" : "请求策略：连不上时，填你的代理策略组名称。\n") + "账号名：显示在 iOS 设置里千问的账号处。可以用 {provider} 服务商、{model} 模型名、{balance} 余额，用「 · 」隔开；某一段是空的就不显示。",
 		);
 	};
 

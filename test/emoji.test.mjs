@@ -146,9 +146,9 @@ test("Siri 里显示的各种回答（成功、配置错误、请求失败、画
 		const link = surge.done.at(-1).response.headers.Location;
 		setInput({ url: link, argument: deepseek });
 		await web();
-		setInput({ url: "https://oauth2-open.qianwen.com/siri-llm/?t=00000000000000000000000000000000", argument: deepseek });
+		setInput({ url: "https://siri-llm.invalid/siri-llm/?t=00000000000000000000000000000000", argument: deepseek });
 		await web();
-		setInput({ url: "https://oauth2-open.qianwen.com/siri-llm/api/state", argument: deepseek, body: "{}", headers: { "x-siri-token": new URL(link).searchParams.get("t"), "sec-fetch-site": "same-origin" } });
+		setInput({ url: "https://siri-llm.invalid/siri-llm/api/state", argument: deepseek, body: "{}", headers: { "x-siri-token": new URL(link).searchParams.get("t"), "sec-fetch-site": "same-origin" } });
 		await web();
 		noEmoji(surge.done.at(-1).response.body, "面板接口的响应");
 

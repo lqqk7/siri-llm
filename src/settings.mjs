@@ -1,3 +1,4 @@
+import { CODEX_DEFAULTS } from "./codex.mjs";
 import { parseArgument } from "./config.mjs";
 import { parseCustomName, parseIds } from "./custom.mjs";
 import { Storage } from "./deps.mjs";
@@ -23,7 +24,12 @@ export function readSettings() {
  * 当前生效的参数：模块参数，再用面板里保存的设置盖在上面。所有脚本都从这里取配置。
  * @returns {Record<string, string>} 交给 resolveConfig 的参数
  */
-export const loadArgs = () => ({ ...parseArgument(globalThis.$argument), ...readSettings() });
+export function loadArgs() {
+	const args = parseArgument(globalThis.$argument);
+	// 模块更新不能覆盖本机配对地址，也不能从共享配置导入配对密钥。
+	for (const name of Object.keys(CODEX_DEFAULTS)) delete args[name];
+	return { ...args, ...readSettings() };
+}
 
 /**
  * 保存设置（调用前要先用 normalizeValues 校验）。

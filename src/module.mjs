@@ -1,11 +1,11 @@
 import { ARGUMENTS, ON_OFF } from "./arguments.mjs";
-import { ENTRY_PATH, IMAGE_HOST, OAUTH_HOST, PATTERNS, SIRI_HOST } from "./constants.mjs";
+import { ENTRY_PATH, IMAGE_HOST, OAUTH_HOST, PANEL_HOST, PATTERNS, SIRI_HOST } from "./constants.mjs";
 
 const NAME = "Siri 大模型";
 const AUTHOR = "baby";
-const HOMEPAGE = "https://github.com/SirilLM/siri-llm";
-const ICON = "https://raw.githubusercontent.com/SirilLM/siri-llm/main/icons/siri-llm.png";
-const HOSTS = [SIRI_HOST, OAUTH_HOST, IMAGE_HOST];
+const HOMEPAGE = "https://github.com/lqqk7/siri-llm";
+const ICON = "https://raw.githubusercontent.com/lqqk7/siri-llm/main/icons/siri-llm.png";
+const HOSTS = [SIRI_HOST, OAUTH_HOST, IMAGE_HOST, PANEL_HOST];
 /** iOS 设置里「千问 > 反馈与申诉」打开的地址，会直接跳到设置面板（Stash 磁贴点一下就到） */
 const ENTRY_URL = `https://${OAUTH_HOST}${ENTRY_PATH}`;
 const PANEL_TIMEOUT = 30;
@@ -19,7 +19,7 @@ const HOOKS = [
 ];
 
 const WHAT = "把 Siri 的通用问答和画图改成用你自己的大模型，写作工具和视觉智能也一并接管，每一项都能单独开关。";
-const MODELS = "支持 Grok / Claude / ChatGPT / Gemini / DeepSeek 和 OpenAI 兼容中转，设置面板里还能添加自己的服务商。";
+const MODELS = "支持 Grok / Claude / ChatGPT API / ChatGPT 订阅 / Gemini / DeepSeek 和 OpenAI 兼容中转，设置面板里还能添加自己的服务商。";
 
 /** 脚本的地址：给了前缀就是网址，没给就是文件名（和模块放在同一个目录里用） */
 const scriptUrl = scriptBase => name => {

@@ -2,7 +2,9 @@
 
 <p align="center"><strong>简体中文</strong> · <a href="USAGE.en.md">English</a></p>
 
-Surge、Loon、Quantumult X、Stash、Shadowrocket 通用：把 Siri 的通用问答和画图（原本转给千问）改成用你自己的大模型。**不需要服务器**。
+Surge、Loon、Quantumult X、Stash、Shadowrocket 通用：把 Siri 的通用问答和画图（原本转给千问）改成用你自己的大模型。原有 API 模式无需额外服务器。
+
+**[ChatGPT 订阅模式](CHATGPT.md)** 使用 Mac 上的 Codex 登录和本地桥接。以下 API 密钥、绘图和搜索说明适用于原有服务商。
 
 支持 Grok、Claude、GPT、Gemini、DeepSeek，以及任何 OpenAI 兼容或 Claude 格式的中转；还可以在设置面板里添加任意多份[自定义服务商](#自定义服务商)（OpenAI 兼容、OpenAI Responses、Claude 格式、Azure OpenAI，常用服务有模板，不用自己查地址）。密钥和模型名可以在模块参数里填，也可以在手机浏览器里打开的[设置面板](#设置面板)里改和测试；状态看 Surge 面板。脚本基于 [util](https://github.com/NSNanoCat/util)（`fetch` / `done` / `Storage` / `Console` / `time`）。
 
@@ -15,7 +17,7 @@ Surge、Loon、Quantumult X、Stash、Shadowrocket 通用：把 Siri 的通用�
 | `prod-yabuli.qianwen.com/v1/sessions/responses`，以及追问用的 `prod-yabuli.qianwen.com/v1/sessions/<会话号>/responses`（Siri 对话、写作工具、视觉智能） | 改调你配置的模型，再按千问的格式把完整结果交给 Siri；模型决定画图时，再去调画图接口 |
 | `oauth2-open.qianwen.com/gateway/oauth2/me`（账号信息） | 把原来显示的手机号换成当前的模型名和余额 |
 | `yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com/…/siri-llm/…`（图片） | Siri 来取我们生成的图片时，直接返回存在 Surge 本地的那张，不访问外网 |
-| `oauth2-open.qianwen.com/gateway/oauth/banned`（设置里的「反馈与申诉」）和 `oauth2-open.qianwen.com/siri-llm/…`（设置面板） | 直接跳到设置面板，并在本地提供设置面板的页面和接口 |
+| `oauth2-open.qianwen.com/gateway/oauth/banned`（设置里的「反馈与申诉」）和 `siri-llm.invalid/siri-llm/…`（设置面板） | 直接跳到设置面板，并在本地提供设置面板的页面和接口 |
 
 - 对话请求不会再发给千问。
 - 第一个地址上其实有三种请求：Siri 的对话、写作工具里的「撰写」、相机的视觉智能。模块靠请求的 User-Agent 分开处理，每一种都能单独开关，见[接管开关](#接管开关)、[创作](#创作写作工具)、[视觉智能](#视觉智能)。

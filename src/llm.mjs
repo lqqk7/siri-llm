@@ -78,6 +78,17 @@ export async function fetchWithRetry(request, now = Date.now, pause = wait) {
 	return fetch({ ...request, timeout: left - BUSY_PAUSE_MS / 1000 });
 }
 
+/** 配对只向指定地址发一次请求。不跟随重定向，不重试，也不将代理层可能回显的密钥传到面板、日志或历史记录。 */
+export async function fetchPaired(request, key) {
+	try {
+		const result = await fetch({ ...request, redirection: false, "auto-redirect": false });
+		if (typeof result.body === "string") result.body = result.body.replaceAll(key, "[redacted]");
+		return result;
+	} catch (error) {
+		throw new Error(failureText(error).replaceAll(key, "[redacted]"));
+	}
+}
+
 /**
  * 拼出接口地址。用户已经写到完整接口（以 path 结尾）时原样使用。
  * @param {string} baseURL 接口前缀，如 https://api.x.ai/v1
@@ -503,11 +514,13 @@ export function stripThinking(text) {
  * @throws {UpstreamError} 网络失败、非 2xx、上游报错时，message 是可直接给用户看的中文
  */
 export async function callModel(cfg, messages, { maxTokens, timeout = cfg.timeout, tools, serverTools, now = new Date(), system = cfg.system } = {}) {
-	// 每次请求都在系统提示词最后附上手机上的当前时间（见 src/now.mjs）
-	const request = buildRequest(cfg, `${system}\n\n${describeNow(now)}`, messages, { ...(maxTokens !== undefined && { maxTokens }), tools, serverTools });
+	// 订阅请求不附带设备的本地时间、农历和时区。其他服务商保留原行为。
+	const clock = cfg.provider === "codex" ? "未提供设备日期、时间和时区。若回答需要当地时间，请先询问用户所在城市。" : describeNow(now);
+	const request = buildRequest(cfg, `${system}\n\n${clock}`, messages, { ...(maxTokens !== undefined && { maxTokens }), tools, serverTools });
 	let response;
 	try {
-		response = await fetchWithRetry({ url: request.url, method: "POST", headers: request.headers, body: request.body, timeout, ...(cfg.policy && { policy: cfg.policy }) });
+		const options = { ...request, method: "POST", timeout, ...(cfg.policy && { policy: cfg.policy }) };
+		response = cfg.provider === "codex" ? await fetchPaired(options, cfg.key) : await fetchWithRetry(options);
 	} catch (error) {
 		throw new UpstreamError(`连不上模型服务：${failureText(error)}`);
 	}

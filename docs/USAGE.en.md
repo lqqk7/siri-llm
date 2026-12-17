@@ -2,7 +2,9 @@
 
 <p align="center"><a href="USAGE.md">简体中文</a> · <strong>English</strong></p>
 
-For Surge, Loon, Quantumult X, Stash, and Shadowrocket: replace Siri's general Q&A and image generation (normally sent to Qwen) with your own LLM. **No server required.**
+For Surge, Loon, Quantumult X, Stash, and Shadowrocket: replace Siri's general Q&A and image generation (normally sent to Qwen) with your own LLM. The original API providers require no extra server.
+
+[ChatGPT subscription mode](CHATGPT.md) requires a Mac running the local Codex bridge. The API keys, image and search setup below apply to the original providers.
 
 Supports Grok, Claude, GPT, Gemini, DeepSeek, and any OpenAI-compatible or Claude-format relay. You can also add any number of [custom providers](#custom-providers) in the settings panel (OpenAI-compatible, OpenAI Responses, Claude format, Azure OpenAI; common services include templates, so you do not need to look up endpoints). API keys and model names can be set in module arguments, or changed and tested in the [settings panel](#settings-panel) opened in a mobile browser; check the Surge panel for status. The script is based on [util](https://github.com/NSNanoCat/util) (`fetch` / `done` / `Storage` / `Console` / `time`).
 
@@ -15,7 +17,7 @@ The module intercepts four kinds of requests, all handled locally on the phone:
 | `prod-yabuli.qianwen.com/v1/sessions/responses`, plus `prod-yabuli.qianwen.com/v1/sessions/<session>/responses` for follow-ups (Siri conversation, Writing Tools, Visual Intelligence) | Calls your configured model, then returns the complete result to Siri in Qwen's format; if the model decides to generate an image, calls the image API |
 | `oauth2-open.qianwen.com/gateway/oauth2/me` (account info) | Replaces the normally displayed phone number with the current model name and balance |
 | `yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com/…/siri-llm/…` (images) | When Siri fetches an image we generated, returns the copy stored locally in Surge without accessing the internet |
-| `oauth2-open.qianwen.com/gateway/oauth/banned` ("Feedback & Complaints" in Settings) and `oauth2-open.qianwen.com/siri-llm/…` (settings panel) | Jumps directly to the settings panel and serves the panel page and APIs locally |
+| `oauth2-open.qianwen.com/gateway/oauth/banned` ("Feedback & Complaints" in Settings) and `siri-llm.invalid/siri-llm/…` (settings panel) | Jumps directly to the settings panel and serves the panel page and APIs locally |
 
 - Conversation requests are no longer sent to Qwen.
 - The first address carries three request types: Siri conversation, "Compose" in Writing Tools, and camera Visual Intelligence. The module distinguishes them by User-Agent, and each can be toggled independently; see [Takeover Switches](#takeover-switches), [Compose](#compose-writing-tools), and [Visual Intelligence](#visual-intelligence).

@@ -11,7 +11,7 @@ import { statSync } from "node:fs";
 import { createServer } from "node:http";
 import { crc32, deflateSync } from "node:zlib";
 import { surge } from "../test/surge-global.mjs";
-import { ENTRY_PATH, OAUTH_HOST } from "../src/constants.mjs";
+import { ENTRY_PATH, OAUTH_HOST, PANEL_HOST } from "../src/constants.mjs";
 import { recordPass, recordRequest, recordTest } from "../src/state.mjs";
 import { run } from "../src/web.mjs";
 import { argString, startUpstream } from "../test/helpers.mjs";
@@ -140,9 +140,9 @@ createServer(async (req, res) => {
 		const body = Buffer.concat(chunks).toString();
 		// 打开 / 相当于在 iOS 设置里点了「反馈与申诉」
 		const url = req.url === "/" ? ENTRY_PATH : req.url;
-		const response = await runScript({ url: ORIGIN + url, method: req.method, headers: req.headers, body: body || undefined });
+		const response = await runScript({ url: (url.startsWith(ENTRY_PATH) ? ORIGIN : `https://${PANEL_HOST}`) + url, method: req.method, headers: req.headers, body: body || undefined });
 		const headers = { ...response.headers };
-		if (headers.Location) headers.Location = headers.Location.replace(ORIGIN, "");
+		if (headers.Location) headers.Location = headers.Location.replace(`https://${PANEL_HOST}`, "");
 		res.writeHead(response.status, headers);
 		res.end(String(headers["Content-Type"]).includes("text/html") ? await fresh(response.body) : response.body);
 	} catch (error) {

@@ -1,24 +1,24 @@
 #!name=Siri 大模型
-#!desc=把 Siri 的通用问答和画图改成用你自己的大模型，写作工具和视觉智能也一并接管，每一项都能单独开关。支持 Grok / Claude / ChatGPT / Gemini / DeepSeek 和 OpenAI 兼容中转，设置面板里还能添加自己的服务商。密钥和模型名可以在插件参数里填，也可以在设置面板里改：iOS 设置 > 千问 > 反馈与申诉。
+#!desc=把 Siri 的通用问答和画图改成用你自己的大模型，写作工具和视觉智能也一并接管，每一项都能单独开关。支持 Grok / Claude / ChatGPT API / ChatGPT 订阅 / Gemini / DeepSeek 和 OpenAI 兼容中转，设置面板里还能添加自己的服务商。密钥和模型名可以在插件参数里填，也可以在设置面板里改：iOS 设置 > 千问 > 反馈与申诉。
 #!author=baby
 #!tag=AI
 #!system=iOS,iPadOS,macOS
 #!loon_version=3.5.1(978)
-#!homepage=https://github.com/SirilLM/siri-llm
-#!icon=https://raw.githubusercontent.com/SirilLM/siri-llm/main/icons/siri-llm.png
-#!date=2026-12-18 04:58:30
+#!homepage=https://github.com/lqqk7/siri-llm
+#!icon=https://raw.githubusercontent.com/lqqk7/siri-llm/main/icons/siri-llm.png
+#!date=2026-12-17 13:54:43
 
 [Argument]
-Provider = select,"grok","claude","openai","gemini","deepseek","relay",tag=[对话] 现在用哪一家,desc=grok: Grok（xAI）；claude: Claude（Anthropic）；openai: ChatGPT（OpenAI）；gemini: Gemini（Google）；deepseek: DeepSeek；relay: 普通中转（OpenAI 兼容）；想换一家，只改这一项。
-GrokKey = input,"",tag=[Grok] 密钥,desc=在官方开发者平台创建，网页版的订阅登录不能用。
+Provider = select,"grok","claude","openai","codex","gemini","deepseek","relay",tag=[对话] 现在用哪一家,desc=grok: Grok（xAI）；claude: Claude（Anthropic）；openai: ChatGPT（OpenAI API）；codex: ChatGPT 订阅（请在设置面板配对 Mac）；gemini: Gemini（Google）；deepseek: DeepSeek；relay: 普通中转（OpenAI 兼容）；想换一家，只改这一项。
+GrokKey = input,"",tag=[Grok] 密钥,desc=在官方开发者平台创建。订阅配对密钥只在本机面板填写。
 GrokModel = input,"grok-4.7",tag=[Grok] 模型名称,desc=改成你的账号能用的模型。
-ClaudeKey = input,"",tag=[Claude] 密钥,desc=在官方开发者平台创建，网页版的订阅登录不能用。
+ClaudeKey = input,"",tag=[Claude] 密钥,desc=在官方开发者平台创建。订阅配对密钥只在本机面板填写。
 ClaudeModel = input,"claude-sonnet-5-5",tag=[Claude] 模型名称,desc=改成你的账号能用的模型。
-OpenAIKey = input,"",tag=[ChatGPT] 密钥,desc=在官方开发者平台创建，网页版的订阅登录不能用。
+OpenAIKey = input,"",tag=[ChatGPT] 密钥,desc=在官方开发者平台创建。订阅配对密钥只在本机面板填写。
 OpenAIModel = input,"gpt-6-luna",tag=[ChatGPT] 模型名称,desc=改成你的账号能用的模型。
-GeminiKey = input,"",tag=[Gemini] 密钥,desc=在官方开发者平台创建，网页版的订阅登录不能用。
+GeminiKey = input,"",tag=[Gemini] 密钥,desc=在官方开发者平台创建。订阅配对密钥只在本机面板填写。
 GeminiModel = input,"gemini-3.5-flash-lite",tag=[Gemini] 模型名称,desc=改成你的账号能用的模型。
-DeepSeekKey = input,"",tag=[DeepSeek] 密钥,desc=在官方开发者平台创建，网页版的订阅登录不能用。
+DeepSeekKey = input,"",tag=[DeepSeek] 密钥,desc=在官方开发者平台创建。订阅配对密钥只在本机面板填写。
 DeepSeekModel = input,"deepseek-flash",tag=[DeepSeek] 模型名称,desc=改成你的账号能用的模型。
 RelayURL = input,"",tag=[中转] 地址,desc=写到 /v1 为止，例如 https://example.com/v1。只写域名时会自动补上 /v1。
 RelayKey = input,"",tag=[中转] 密钥,desc=自己搭的中转不需要密钥时可以留空。
@@ -43,10 +43,10 @@ EnableAccount = select,"1","0",tag=[接管] 设置页里的账号名,desc=1: 显
 LogLevel = select,"WARN","OFF","ERROR","INFO","DEBUG","ALL",tag=[调试] 日志等级,desc=OFF: 关闭；ERROR: 只记录错误；WARN: 警告及以上（默认）；INFO: 信息及以上；DEBUG: 调试；ALL: 全部
 
 [Script]
-http-request ^https:\/\/prod-yabuli\.qianwen\.com\/v1\/sessions\/(?:[\w-]+\/)?responses(?:\?.*)?$ script-path=https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.request.js, requires-body=true, timeout=120, tag=Siri 对话, argument={Provider,GrokKey,GrokModel,ClaudeKey,ClaudeModel,OpenAIKey,OpenAIModel,GeminiKey,GeminiModel,DeepSeekKey,DeepSeekModel,RelayURL,RelayKey,RelayModel,RelayFormat,ThinkingLevel,WebSearch,ImageProvider,ImageModel,ImageThinkingLevel,SystemPrompt,ComposePrompt,VisionPrompt,MaxTokens,Timeout,Policy,AccountText,EnableChat,EnableCompose,EnableVision,EnableAccount,LogLevel}
-http-request ^https:\/\/oauth2-open\.qianwen\.com\/gateway\/oauth2\/me(?:\?.*)?$ script-path=https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.account.js, timeout=30, tag=账号名, argument={Provider,GrokKey,GrokModel,ClaudeKey,ClaudeModel,OpenAIKey,OpenAIModel,GeminiKey,GeminiModel,DeepSeekKey,DeepSeekModel,RelayURL,RelayKey,RelayModel,RelayFormat,ThinkingLevel,WebSearch,ImageProvider,ImageModel,ImageThinkingLevel,SystemPrompt,ComposePrompt,VisionPrompt,MaxTokens,Timeout,Policy,AccountText,EnableChat,EnableCompose,EnableVision,EnableAccount,LogLevel}
-http-request ^https:\/\/yabuli-sh-prod\.oss-cn-shanghai\.aliyuncs\.com\/yabuli\/image-generation\/prod\/final\/siri-llm\/[0-9a-f]+\.(?:png|jpg|webp)(?:\?.*)?$ script-path=https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.image.js, binary-body-mode=true, timeout=30, tag=本地图片, argument={LogLevel}
-http-request ^https:\/\/oauth2-open\.qianwen\.com(?:\/gateway\/oauth\/banned(?:\?.*)?|\/siri-llm\/.*)$ script-path=https://raw.githubusercontent.com/SirilLM/siri-llm/main/dist/SiriLLM.web.js, requires-body=true, timeout=70, tag=设置面板, argument={Provider,GrokKey,GrokModel,ClaudeKey,ClaudeModel,OpenAIKey,OpenAIModel,GeminiKey,GeminiModel,DeepSeekKey,DeepSeekModel,RelayURL,RelayKey,RelayModel,RelayFormat,ThinkingLevel,WebSearch,ImageProvider,ImageModel,ImageThinkingLevel,SystemPrompt,ComposePrompt,VisionPrompt,MaxTokens,Timeout,Policy,AccountText,EnableChat,EnableCompose,EnableVision,EnableAccount,LogLevel}
+http-request ^https:\/\/prod-yabuli\.qianwen\.com\/v1\/sessions\/(?:[\w-]+\/)?responses(?:\?.*)?$ script-path=https://raw.githubusercontent.com/lqqk7/siri-llm/main/dist/SiriLLM.request.js, requires-body=true, timeout=120, tag=Siri 对话, argument={Provider,GrokKey,GrokModel,ClaudeKey,ClaudeModel,OpenAIKey,OpenAIModel,GeminiKey,GeminiModel,DeepSeekKey,DeepSeekModel,RelayURL,RelayKey,RelayModel,RelayFormat,ThinkingLevel,WebSearch,ImageProvider,ImageModel,ImageThinkingLevel,SystemPrompt,ComposePrompt,VisionPrompt,MaxTokens,Timeout,Policy,AccountText,EnableChat,EnableCompose,EnableVision,EnableAccount,LogLevel}
+http-request ^https:\/\/oauth2-open\.qianwen\.com\/gateway\/oauth2\/me(?:\?.*)?$ script-path=https://raw.githubusercontent.com/lqqk7/siri-llm/main/dist/SiriLLM.account.js, timeout=30, tag=账号名, argument={Provider,GrokKey,GrokModel,ClaudeKey,ClaudeModel,OpenAIKey,OpenAIModel,GeminiKey,GeminiModel,DeepSeekKey,DeepSeekModel,RelayURL,RelayKey,RelayModel,RelayFormat,ThinkingLevel,WebSearch,ImageProvider,ImageModel,ImageThinkingLevel,SystemPrompt,ComposePrompt,VisionPrompt,MaxTokens,Timeout,Policy,AccountText,EnableChat,EnableCompose,EnableVision,EnableAccount,LogLevel}
+http-request ^https:\/\/yabuli-sh-prod\.oss-cn-shanghai\.aliyuncs\.com\/yabuli\/image-generation\/prod\/final\/siri-llm\/[0-9a-f]+\.(?:png|jpg|webp)(?:\?.*)?$ script-path=https://raw.githubusercontent.com/lqqk7/siri-llm/main/dist/SiriLLM.image.js, binary-body-mode=true, timeout=30, tag=本地图片, argument={LogLevel}
+http-request ^https:\/\/(?:oauth2-open\.qianwen\.com\/gateway\/oauth\/banned(?:\?.*)?|siri-llm\.invalid\/siri-llm\/.*)$ script-path=https://raw.githubusercontent.com/lqqk7/siri-llm/main/dist/SiriLLM.web.js, requires-body=true, timeout=70, tag=设置面板, argument={Provider,GrokKey,GrokModel,ClaudeKey,ClaudeModel,OpenAIKey,OpenAIModel,GeminiKey,GeminiModel,DeepSeekKey,DeepSeekModel,RelayURL,RelayKey,RelayModel,RelayFormat,ThinkingLevel,WebSearch,ImageProvider,ImageModel,ImageThinkingLevel,SystemPrompt,ComposePrompt,VisionPrompt,MaxTokens,Timeout,Policy,AccountText,EnableChat,EnableCompose,EnableVision,EnableAccount,LogLevel}
 
 [MitM]
-hostname = prod-yabuli.qianwen.com, oauth2-open.qianwen.com, yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com
+hostname = prod-yabuli.qianwen.com, oauth2-open.qianwen.com, yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com, siri-llm.invalid

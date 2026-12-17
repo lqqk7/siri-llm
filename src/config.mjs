@@ -1,3 +1,4 @@
+import { CODEX_KEY_ERROR, CODEX_URL_ERROR, normalizeCodexURL, validPairingKey } from "./codex.mjs";
 import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
 import { customProviderId, parseProviderId, readCustom, resolveCustom } from "./custom.mjs";
 import { DEFAULT_VISION_PROMPT } from "./vision.mjs";
@@ -106,6 +107,8 @@ function imageExtra(baseURL, model, own = {}, thinkingLevel = "") {
  * @returns {null|{ok:true,provider:string,label:string,baseURL:string,key:string,model:string,extra:object,optionalExtra?:string[],userAgent?:string,headers?:object}|{ok:false,error:string}} null 表示没开画图
  */
 function resolveImage(args) {
+	// 使用订阅时，保留旧绘图设置，但不请求其他服务商。
+	if (resolveProviderName(args.Provider) === "codex") return null;
 	const text = key => args[key] ?? "";
 	const raw = text("ImageProvider");
 	if (!raw) return null;
@@ -179,6 +182,12 @@ function resolveBuiltin(name, text) {
 
 	let baseURL = preset.baseURL;
 	let format = preset.format;
+	if (name === "codex") {
+		baseURL = normalizeCodexURL(text("CodexURL"));
+		if (!baseURL) return failed(CODEX_URL_ERROR);
+		if (!validPairingKey(key)) return failed(CODEX_KEY_ERROR);
+		if (model !== preset.model) return failed("ChatGPT 订阅仅支持 auto，由 Mac 上的 Codex 选择模型。");
+	}
 	if (name === "relay") {
 		baseURL = normalizeRelayURL(text("RelayURL"));
 		if (!baseURL) return failed("中转地址（RelayURL）没填，或不是以 http:// 或 https:// 开头。");
@@ -220,7 +229,7 @@ export function resolveConfig(args) {
 	const customId = parseProviderId(name);
 	const resolved = customId ? resolveCustom(args, customId) : resolveBuiltin(name, text);
 	if (!resolved.ok) return resolved;
-	const thinkingBody = buildChatThinkingBody(resolved, text("ThinkingLevel"));
+	const thinkingBody = name === "codex" ? {} : buildChatThinkingBody(resolved, text("ThinkingLevel"));
 	const mergedBody = customId ? { ...thinkingBody, ...resolved.body } : { ...resolved.body, ...thinkingBody };
 	const base = Object.keys(mergedBody).length > 0 ? { ...resolved, body: mergedBody } : resolved;
 
@@ -230,9 +239,9 @@ export function resolveConfig(args) {
 	return {
 		...base,
 		...(search && { serverTools: search.tools, ...(search.exclusive && { toolsExclusive: true }) }),
-		maxTokens: maxTokens > 0 ? maxTokens : undefined,
+		maxTokens: name !== "codex" && maxTokens > 0 ? maxTokens : undefined,
 		timeout: Math.min(TIMEOUT.max, Math.max(TIMEOUT.min, Number.parseInt(text("Timeout"), 10) || TIMEOUT.default)),
-		policy: text("Policy") || undefined,
+		policy: name === "codex" ? "DIRECT" : text("Policy") || undefined,
 		system: text("SystemPrompt") || defaultSystemPrompt(image?.ok === true),
 		composePrompt: text("ComposePrompt") || DEFAULT_COMPOSE_PROMPT,
 		visionPrompt: text("VisionPrompt") || DEFAULT_VISION_PROMPT,

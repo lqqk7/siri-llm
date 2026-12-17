@@ -191,7 +191,7 @@ test("面板脚本（打包后）：自动刷新不发对话请求，点刷新�
 	assert.match(button.content, /测试 {2}成功/);
 });
 
-const WEB_ORIGIN = "https://oauth2-open.qianwen.com";
+const WEB_ORIGIN = "https://siri-llm.invalid";
 const isAscii = text => ![...text].some(char => char.charCodeAt(0) > 127);
 // 页面里各段 <script> 的内容
 const scriptsOf = html => [...html.matchAll(/<script nonce="[0-9a-f]+">([\s\S]*?)<\/script>/g)].map(match => match[1]);
@@ -209,7 +209,7 @@ test("设置面板（打包后）：入口直接跳到面板页；页面脚本�
 	const args = { Provider: "relay", RelayURL: `${up.url}/v1`, RelayModel: "m1", RelayKey: "bundle-secret-key" };
 	const argument = argString(args);
 
-	const entry = await runBundle("SiriLLM.web.js", { surge, method: "GET", url: `${WEB_ORIGIN}/gateway/oauth/banned`, argument });
+	const entry = await runBundle("SiriLLM.web.js", { surge, method: "GET", url: `https://oauth2-open.qianwen.com/gateway/oauth/banned`, argument });
 	assert.equal(entry.response.status, 302);
 	assert.equal(surge.notifications.length, 0);
 	const link = entry.response.headers.Location;
@@ -264,7 +264,7 @@ test("设置面板（打包后）：入口直接跳到面板页；页面脚本�
 test("设置面板（打包后）：没有令牌或令牌错误时页面给 403、接口给 401；不是同站发起的请求给 403", async () => {
 	const surge = createSurge();
 	const argument = argString({ Provider: "grok" });
-	const entry = await runBundle("SiriLLM.web.js", { surge, method: "GET", url: `${WEB_ORIGIN}/gateway/oauth/banned`, argument });
+	const entry = await runBundle("SiriLLM.web.js", { surge, method: "GET", url: `https://oauth2-open.qianwen.com/gateway/oauth/banned`, argument });
 	const token = new URL(entry.response.headers.Location).searchParams.get("t");
 
 	const noToken = await runBundle("SiriLLM.web.js", { surge, method: "GET", url: `${WEB_ORIGIN}/siri-llm/`, argument });
@@ -299,7 +299,7 @@ test("密钥不会出现在任何日志里（五个脚本、日志开到最详�
 	await runBundle("SiriLLM.panel.js", { surge, logs, argument, trigger: "button" });
 
 	// 设置面板脚本：入口、页面、各个接口（其中的测试、模型列表、画图都会真的发请求）
-	const webResponses = [await runBundle("SiriLLM.web.js", { surge, logs, argument, method: "GET", url: `${WEB_ORIGIN}/gateway/oauth/banned` })];
+	const webResponses = [await runBundle("SiriLLM.web.js", { surge, logs, argument, method: "GET", url: `https://oauth2-open.qianwen.com/gateway/oauth/banned` })];
 	const link = webResponses[0].response.headers.Location;
 	const webToken = new URL(link).searchParams.get("t");
 	webResponses.push(await runBundle("SiriLLM.web.js", { surge, logs, argument, method: "GET", url: link }));
