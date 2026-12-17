@@ -1,8 +1,8 @@
 #!name = Siri 大模型 · 本机登录测试
 #!desc = 用 Safari 打开 http://127.0.0.1:6152/siri-llm/ 进行 ChatGPT 登录和单次测试。无需解密。不会接管 Siri。请关闭局域网代理共享。
-#!version = 1.9.0-beta.3
+#!version = 1.9.0-beta.4
 #!category = 测试
 
 [Script]
-SiriLLM.local = type=http-request, pattern=^http:\/\/127\.0\.0\.1:6152\/siri-llm\/(?:action)?$, requires-body=1, max-size=2048, timeout=60, engine=webview, script-path=https://raw.githubusercontent.com/lqqk7/siri-llm/22e7e808e1f2aacc17f68b2b85da185712a5c75d/dist/SiriLLM.siwc.js
-SiriLLM.callback = type=http-request, pattern=^http:\/\/127\.0\.0\.1:6152\/auth\/callback\?(?:check=siri_llm_[\w-]+|(?:[^#]*&)?state=siri_llm_[\w-]+(?:&[^#]*)?)$, timeout=45, engine=webview, script-path=https://raw.githubusercontent.com/lqqk7/siri-llm/22e7e808e1f2aacc17f68b2b85da185712a5c75d/dist/SiriLLM.siwc.js
+SiriLLM.local = type=http-request, pattern=^http:\/\/127\.0\.0\.1:6152\/siri-llm\/(?:action)?$, requires-body=1, max-size=2048, timeout=60, engine=webview, script-path=https://raw.githubusercontent.com/lqqk7/siri-llm/878da610a66025d9c3ffc7b6620031f688a64b89/dist/SiriLLM.siwc.js
+SiriLLM.callback = type=http-request, pattern=^http:\/\/127\.0\.0\.1:6152\/auth\/callback\?(?:check=siri_llm_[\w-]+|(?:[^#]*&)?state=siri_llm_[\w-]+(?:&[^#]*)?)$, timeout=45, engine=webview, script-path=https://raw.githubusercontent.com/lqqk7/siri-llm/878da610a66025d9c3ffc7b6620031f688a64b89/dist/SiriLLM.siwc.js
