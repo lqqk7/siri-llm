@@ -42,7 +42,7 @@ export function describeLast(last, cfg) {
  * @param {{ok:boolean,t:number,ms:number,error?:string}} test 测试记录
  * @returns {string} 一行文字
  */
-export const describeTest = test => outcomeLine(test, []);
+export const describeTest = test => outcomeLine(test, test.servedModel ? ["实际模型 " + test.servedModel] : []);
 
 /**
  * 累计次数的说明。
@@ -71,11 +71,11 @@ const imageLine = image => (!image ? "未启用" : image.ok ? `${image.label}${S
 export function renderPanel(cfg, state, balance) {
 	const { last } = state;
 	// 测试结果只对当时的服务商和模型有效，换了就不显示
-	const test = state.test?.provider === cfg.provider && state.test?.model === cfg.model ? state.test : undefined;
+	const test = state.test?.provider === cfg.provider && state.test?.model === cfg.model && (!state.test?.accountId || state.test.accountId === cfg.accountId) ? state.test : undefined;
 	const rows = [row("对话", cfg.label ? `${cfg.label}${SEPARATOR}${cfg.model}` : "还没选好服务商")];
 	if (cfg.ok) {
 		rows.push(cfg.provider === "siwc" ? row("订阅", "已授权") : row("密钥", cfg.key ? maskKey(cfg.key) : "未填（自己搭的中转可以不填）"));
-		if (balance) rows.push(row("余额", balance));
+		if (balance) rows.push(row(cfg.codexOAuth ? "额度" : "余额", balance));
 		rows.push(row("绘图", imageLine(cfg.image)));
 	} else {
 		rows.push(row("提示", cfg.error));
@@ -105,7 +105,7 @@ export async function runPanel() {
 		setLogLevel(args.LogLevel);
 		const cfg = resolveConfig(args);
 		const button = globalThis.$trigger === "button";
-		if (cfg.ok && button) recordTest(await testModel(cfg, { timeout: Math.min(cfg.timeout, TEST_TIMEOUT) }));
+		if (cfg.ok && button) recordTest({ ...await testModel(cfg, { timeout: Math.min(cfg.timeout, TEST_TIMEOUT) }), accountId: cfg.accountId });
 		const balance = cfg.ok ? await getBalance(cfg, { force: button }) : undefined;
 		complete(renderPanel(cfg, readState(), balance));
 	} catch (error) {

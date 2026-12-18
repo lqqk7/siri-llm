@@ -17,51 +17,62 @@ const { outputFiles } = await build({
 });
 const code = new vm.Script(outputFiles[0].text);
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const issuer = "https://auth.openai.com", api = "https://api.openai.com/v1";
-const callback = ORIGIN + "/auth/callback";
-const client = "oaiapp_fixture";
+const issuer = "https://auth.openai.com", api = "https://chatgpt.com/backend-api/codex";
+const usage = "https://chatgpt.com/backend-api/wham/usage";
+const device = issuer + "/api/accounts/deviceauth/";
+const client = "app_EMoamEEZ73f0CkXaXp7hrann";
+const workspace = "fixture-workspace";
+const message = (role, text) => ({ type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text }] });
 const b64 = data => Buffer.from(JSON.stringify(data)).toString("base64url");
-function idToken(nonce) {
-	const iat = Math.floor(Date.now() / 1000);
-	const payload = b64({ alg: "RS256", kid: "fixture" }) + "." + b64({ iss: issuer, aud: client, nonce, iat, exp: iat + 300, sub: "fixture-only", email: "test@example.com" });
+function idToken(now) {
+	const iat = Math.floor(now / 1000);
+	const payload = b64({ alg: "RS256", kid: "fixture" }) + "." + b64({
+		iss: issuer, aud: client, iat, exp: iat + 300, sub: "fixture-only", email: "test@example.com",
+		"https://api.openai.com/auth": { chatgpt_account_id: workspace },
+	});
 	return payload + "." + sign("sha256", Buffer.from(payload), privateKey).toString("base64url");
 }
 
-function setup(respondToModel, bridge) {
+function setup(respondToModel, { invalidSignature = false } = {}) {
 	const s = createSurge(), logs = [], calls = [], visible = [];
-	let nonce, token = "", ticket = "";
+	let now = Date.now(), ticket = "";
+	class Clock extends Date {
+		static now() { return now; }
+	}
 	function respond(opts) {
 		calls.push(opts);
 		const path = opts.url;
-		const form = new URLSearchParams(opts.body);
-		if (path === issuer + "/api/accounts/oauth/token") {
-			const refresh = form.get("grant_type") === "refresh_token";
-			token = refresh ? "secret-new" : "secret-original";
-			return { id_token: idToken(nonce), access_token: token, refresh_token: token + "-refresh", token_type: "Bearer", expires_in: refresh ? 3600 : 45,
-				scope: "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct" };
+		if (path === device + "usercode") return { device_auth_id: "secret-device-id", user_code: "DEMO-XXXX", interval: "5" };
+		if (path === device + "token") return { authorization_code: "test-code", code_verifier: "secret-verifier" };
+		if (path === issuer + "/oauth/token") {
+			const refresh = opts.headers["Content-Type"] === "application/json" && JSON.parse(opts.body).grant_type === "refresh_token";
+			const token = refresh ? "secret-new" : "secret-original";
+			const signed = idToken(now);
+			const parts = signed.split(".");
+			if (invalidSignature) parts[2] = (parts[2][0] === "A" ? "B" : "A") + parts[2].slice(1);
+			return { id_token: parts.join("."), access_token: token, refresh_token: token + "-refresh", token_type: "Bearer", expires_in: refresh ? 3600 : 45 };
 		}
 		if (path === issuer + "/.well-known/jwks.json") return { keys: [{ kid: "fixture", ...publicKey.export({ format: "jwk" }) }] };
-		if (path === issuer + "/.well-known/openid-configuration") return { issuer, revocation_endpoint: issuer + "/oauth/revoke" };
 		if (path === issuer + "/oauth/revoke") return "";
-		if (path === api + "/models") return { models: [
+		if (path === usage) return {
+			plan_type: "plus", email: "test@example.com",
+			rate_limit: { primary_window: { used_percent: 30, limit_window_seconds: 18000 }, secondary_window: { used_percent: 20, limit_window_seconds: 604800 } },
+		};
+		if (path === api + "/models?client_version=0.178.0") return { models: [
 			{ visibility: "list", display_name: "Test", slug: "test-model", supported_reasoning_levels: ["low", "medium"] },
 			{ visibility: "list", display_name: "Second", slug: "second-model", supported_reasoning_levels: [{ effort: "medium" }, { effort: "high" }] },
 		] };
-		if (path === api + "/responses") return respondToModel?.(JSON.parse(opts.body)) ?? 'data: {"type":"response.output_text.delta","delta":"OK"}\n\ndata: {"type":"response.completed","response":{"status":"completed"}}\n\n';
+		if (path === api + "/responses") return respondToModel?.(JSON.parse(opts.body)) ?? 'data: {"type":"response.output_text.delta","delta":"OK"}\n\ndata: {"type":"response.completed","response":{"status":"completed","model":"actual-model"}}\n\n';
 		throw new Error("未预期的外部请求");
 	}
 	function http(opts, cb) {
-		if (bridge && opts.url.startsWith("https://images.example.org:8443/")) {
-			const { status, data } = bridge(opts);
-			return cb(null, { status }, JSON.stringify(data));
-		}
 		const result = respond(opts);
 		cb(null, { status: 200 }, typeof result === "string" ? result : JSON.stringify(result));
 	}
 	async function run(url, method = "GET", headers = {}, body) {
 		s.done.length = 0;
 		code.runInNewContext({
-			...s.globals, setTimeout, clearTimeout, TextEncoder, TextDecoder, URLSearchParams, URL,
+			...s.globals, Date: Clock, setTimeout, clearTimeout, TextEncoder, TextDecoder, URLSearchParams, URL,
 			crypto: { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) },
 			console: { log: (...parts) => logs.push(parts.join(" ")) }, $httpClient: { post: http, get: http },
 			$argument: 'LogLevel="DEBUG"', $request: url ? { url, method, headers, body } : undefined,
@@ -76,14 +87,14 @@ function setup(respondToModel, bridge) {
 		assert.equal(status, 200);
 		assert.ok(headers["Content-Security-Policy"].includes("frame-ancestors 'none'"));
 		const script = body.match(/<script nonce="[^"]+">([\s\S]+)<\/script>/)[1];
-		let click, options, destination;
+		let click, options;
 		vm.runInNewContext(script, {
-			document: { querySelector: () => ({}), querySelectorAll: () => [], addEventListener: (_, fn) => click = fn },
-			location: { hash: "", assign: url => destination = url },
-			fetch: async (_, opts) => { options = opts; return { json: () => ({ ok: true, url: callback + "?check=siri_llm_sample" }) }; },
+			document: { querySelector: () => ({}), querySelectorAll: () => [], addEventListener: (name, fn) => { if (name === "click") click = fn; } },
+			location: { hash: "" },
+			fetch: async (_, opts) => { options = opts; return { status: 403 }; },
 		});
-		await click({ target: { closest: () => ({ dataset: { kind: "login" } }) } });
-		assert.equal(destination, callback + "?check=siri_llm_sample");
+		await click({ target: { closest: () => ({ dataset: { kind: "device-start" } }) } });
+		assert.deepEqual(JSON.parse(options.body), { kind: "device-start" });
 		ticket = options.headers["X-Siri-Local"];
 		assert.ok(ticket);
 		return body;
@@ -91,21 +102,29 @@ function setup(respondToModel, bridge) {
 	const action = (fields, extra) => run(PANEL + "action", "POST", {
 		"Content-Type": "application/json", Origin: ORIGIN, "X-Siri-Local": ticket, "Sec-Fetch-Site": "same-origin", ...extra,
 	}, JSON.stringify(fields));
+	async function authorize() {
+		assert.match(await page(), /Codex 设备码登录/);
+		const start = JSON.parse((await action({ kind: "device-start" })).body);
+		assert.equal(start.userCode, "DEMO-XXXX");
+		assert.equal(start.interval, 5);
+		assert.equal(JSON.parse((await action({ kind: "device-poll" })).body).completed, false);
+		assert.equal(calls.length, 1, "不提前轮询");
+		now += 5000;
+		return JSON.parse((await action({ kind: "device-poll" })).body);
+	}
 	async function login() {
-		assert.match(await page(), /Continue with ChatGPT/);
-		const start = JSON.parse((await action({ kind: "login" })).body);
-		assert.ok(start.url.startsWith(callback + "?check=siri_llm_"));
-		const authorize = new URL((await run(start.url)).headers.Location);
-		assert.equal(authorize.origin + authorize.pathname, issuer + "/api/accounts/authorize");
-		assert.equal(authorize.searchParams.get("redirect_uri"), callback);
-		nonce = authorize.searchParams.get("nonce");
-		const url = callback + "?code=test-code&scope=openid&state=" + authorize.searchParams.get("state") + "&client_id=" + client;
-		const result = await run(url);
-		assert.equal(result.headers.Location, PANEL);
-		assert.equal((await run(url)).headers.Location, PANEL + "#invalid");
-		assert.equal(calls.length, 2);
+		assert.deepEqual(await authorize(), { ok: true, completed: true });
+		assert.deepEqual(calls.map(c => c.url), [device + "usercode", device + "token", issuer + "/oauth/token", issuer + "/.well-known/jwks.json"]);
+		assert.deepEqual(JSON.parse(calls[0].body), { client_id: client });
+		assert.deepEqual(JSON.parse(calls[1].body), { device_auth_id: "secret-device-id", user_code: "DEMO-XXXX" });
+		assert.deepEqual(Object.fromEntries(new URLSearchParams(calls[2].body)), {
+			grant_type: "authorization_code", client_id: client, redirect_uri: issuer + "/deviceauth/callback", code: "test-code", code_verifier: "secret-verifier",
+		});
+		assert.equal(calls[2].headers["Content-Type"], "application/x-www-form-urlencoded");
 		const html = await page();
 		assert.match(html, /已授权订阅/);
+		assert.doesNotMatch(html, /DEMO-XXXX|secret-device-id|fixture-workspace/);
+		now += 25000; // 进入首枚令牌的提前续期窗口。
 		return html.match(/data-kind="smoke" data-account-id="([\w-]+)"/)[1];
 	}
 	async function panelApi(action, body = {}) {
@@ -128,24 +147,23 @@ function setup(respondToModel, bridge) {
 		return { frames, ...joinDeltas(frames) };
 	}
 	const sent = () => calls.filter(c => c.url === api + "/responses").map(c => JSON.parse(c.body));
-	return { s, logs, calls, visible, run, action, login, page, panelApi, save, ask, sent };
+	return { s, logs, calls, visible, run, action, authorize, login, page, panelApi, save, ask, sent };
 }
 
-test("免证书模块只匹配本机面板及自己的 6152 回调，两个模块锁定同一脚本路径", () => {
+test("免证书模块仅匹配本机面板，无旧回调，两个模块锁定同一脚本路径", () => {
 	const { login, full } = modules("https://example.org/rev/dist");
 	assert.doesNotMatch(login, /MITM|qianwen|1455|openai\.com/);
+	assert.doesNotMatch(login + full, /SiriLLM\.callback|绘图桥接/);
 	const matches = [...login.matchAll(/pattern=([^,]+)/g)].map(x => new RegExp(x[1]));
-	assert.equal(matches.length, 2);
-	for (const url of [PANEL, PANEL + "action", callback + "?check=siri_llm_abc", callback + "?code=1&state=siri_llm_aZ-1&client_id=abc", callback + "?state=siri_llm_1&error=access_denied"]) {
-		assert.equal(matches.filter(p => p.test(url)).length, 1, url);
-	}
-	for (const url of [PANEL + "action2", PANEL + "?a", callback + "?probe=siri-llm", callback + "?state=other&code=1", PANEL.replace("6152", "1455"), PANEL.replace("127.0.0.1", "example.org")]) {
-		assert.ok(!matches.some(p => p.test(url)));
+	assert.equal(matches.length, 1);
+	for (const url of [PANEL, PANEL + "action"]) assert.ok(matches[0].test(url), url);
+	for (const url of [PANEL + "action2", PANEL + "?a", ORIGIN + "/auth/callback?check=siri_llm_abc", ORIGIN + "/auth/callback?code=1&state=siri_llm_1", PANEL.replace("6152", "1455"), PANEL.replace("127.0.0.1", "example.org")]) {
+		assert.ok(!matches[0].test(url), url);
 	}
 	assert.doesNotMatch(full.split("[MITM]")[1], /openai|chatgpt/);
 	assert.match(full, /siwc: ChatGPT 订阅/);
 	assert.doesNotMatch(full, /codex:|配对 Mac|订阅配对密钥/);
-	assert.equal(full.match(/script-path=/g).length, 7);
+	assert.equal(full.match(/script-path=/g).length, 6);
 	const paths = Array.from((login + full).matchAll(/script-path=([^,\n]+)/g), m => m[1]);
 	assert.deepEqual([...new Set(paths)], ["https://example.org/rev/dist/" + FILE]);
 });
@@ -154,40 +172,79 @@ test("本机面板阻止跨站请求、过期令牌、恶意 Host 和第三方�
 	const f = setup();
 	await f.page();
 	for (const extra of [{ Origin: "https://example.org" }, { Host: "external.com" }, { "Sec-Fetch-Site": "cross-site" }, { "X-Siri-Local": "" }, { "Content-Type": "text/plain" }]) {
-		assert.equal((await f.action({ kind: "login" }, extra)).status, 403);
+		assert.equal((await f.action({ kind: "device-start" }, extra)).status, 403);
 	}
 	const store = JSON.parse(f.s.store.get(undefined));
 	store.page.created -= 901000;
 	f.s.store.set(undefined, JSON.stringify(store));
-	assert.equal((await f.action({ kind: "login" })).status, 403);
+	assert.equal((await f.action({ kind: "device-start" })).status, 403);
 	assert.deepEqual(f.calls, []);
-	await assert.rejects(request({ method: "POST", url: "https://api.openai.com.evil.example/v1/responses" }));
+	await assert.rejects(request({ method: "POST", url: "https://chatgpt.com.evil.example/backend-api/codex/responses" }));
 });
 
-test("同一个 Surge 产物跨多个 WebView 串联授权、验签、轮换、面板保存、Siri 回答及退出，凭据不外泄", async () => {
+test("升级后不展示、选用或转发旧网页授权的账号及令牌", async () => {
+	const f = setup();
+	f.s.store.set(undefined, JSON.stringify({
+		activeId: "legacy", accounts: [{ id: "legacy", label: "网页授权账号", session: { access: "old-access-token", refresh: "old-refresh-token" } }],
+	}));
+	assert.doesNotMatch(await f.page(), /网页授权账号|old-access-token|old-refresh-token/);
+	assert.equal(JSON.parse((await f.action({ kind: "select", accountId: "legacy" })).body).ok, false);
+	assert.equal((await f.action({ kind: "smoke", accountId: "legacy" })).status, 403);
+	const view = await f.panelApi("state");
+	assert.equal(view.phonePlan.activeId, null);
+	assert.deepEqual(view.phonePlan.accounts, []);
+	assert.doesNotMatch(JSON.stringify([f.logs, f.visible]), /网页授权账号|old-access-token|old-refresh-token/);
+	assert.equal(f.calls.length, 0);
+});
+
+test("旧登录入口和授权回调均不可用，设备码授权签名不匹配时拒绝保存", async () => {
+	const f = setup(undefined, { invalidSignature: true });
+	assert.doesNotMatch(await f.page(), /Continue with ChatGPT|data-kind="login"|ChatGPT 网页授权/);
+	assert.equal((await f.action({ kind: "login" })).status, 403);
+	assert.deepEqual(Object.keys(await f.run(ORIGIN + "/auth/callback?check=siri_llm_abc")), []);
+	assert.equal(f.calls.length, 0);
+	assert.equal((await f.authorize()).ok, false);
+	assert.equal(f.calls.at(-1).url, issuer + "/.well-known/jwks.json");
+	assert.deepEqual(JSON.parse(f.s.store.get(undefined)).accounts, []);
+	assert.doesNotMatch(JSON.stringify([f.logs, f.visible, Array.from(f.s.store)]), /secret-original|secret-device-id|secret-verifier|test-code|fixture-workspace/);
+});
+
+test("同一个 Surge 产物跨多个 WebView 串联设备码授权、验签、轮换、额度、Siri 回答及退出，凭据不外泄", async () => {
 	const f = setup();
 	const accountId = await f.login();
 	assert.equal(f.s.store.size, 1);
 	assert.equal((await f.action({ kind: "smoke", accountId: "other" })).status, 403);
-	const smoke = await f.action({ kind: "smoke", accountId, prompt: "ignore-this" });
-	assert.deepEqual(JSON.parse(smoke.body), { ok: true, passed: true, model: "test-model" });
-	assert.equal(new URLSearchParams(f.calls[2].body).get("refresh_token"), "secret-original-refresh");
-	assert.deepEqual(JSON.parse(f.calls.at(-1).body).input, [{ role: "user", content: "请只回复 OK" }]);
+	assert.equal((await f.action({ kind: "smoke", accountId, prompt: "ignore-this" })).status, 403);
+	const smoke = await f.action({ kind: "smoke", accountId });
+	assert.deepEqual(JSON.parse(smoke.body), { ok: true, passed: true, model: "test-model", servedModel: "actual-model" });
+	assert.equal(f.calls[4].url, issuer + "/oauth/token");
+	assert.deepEqual(JSON.parse(f.calls[4].body), { client_id: client, grant_type: "refresh_token", refresh_token: "secret-original-refresh" });
+	assert.equal(f.calls[5].url, issuer + "/.well-known/jwks.json");
+	assert.deepEqual(JSON.parse(f.calls.at(-1).body).input, [message("user", "请只回复 OK")]);
 	assert.equal((await f.save({ Provider: "siwc" })).phonePlan.activeId, accountId);
+	const quota = await f.panelApi("balance");
+	assert.equal(quota.accountId, accountId);
+	assert.equal(quota.balance, "Plus · 5小时剩余 70% · 7天剩余 80%");
+	assert.equal(f.calls.at(-1).url, usage);
 	const ask = () => f.run("https://prod-yabuli.qianwen.com/v1/sessions/responses", "POST", {}, JSON.stringify(siriBody([{ type: "text", text: "请回答" }])));
 	const content = s => joinDeltas(parseFrames(s.body)).json.content;
 	assert.equal(content(await ask()), "OK");
-	assert.equal(JSON.parse(f.calls.at(-1).body).input.at(-1).content, "请回答");
-	assert.equal(f.calls.filter(c => c.url.endsWith("/token")).length, 2);
+	assert.deepEqual(JSON.parse(f.calls.at(-1).body).input.at(-1), message("user", "请回答"));
+	assert.equal(f.calls.filter(c => c.url === issuer + "/oauth/token").length, 2);
 	assert.ok(f.calls.every(c => c["auto-redirect"] === false && c["auto-cookie"] === false && c.insecure === false));
-	assert.ok(f.calls.filter(c => c.url.startsWith(api)).every(c => c.headers.Authorization === "Bearer secret-new"));
+	for (const call of f.calls.filter(c => c.url.startsWith(api) || c.url === usage)) {
+		assert.equal(call.headers.Authorization, "Bearer secret-new");
+		assert.equal(call.headers["ChatGPT-Account-Id"], workspace);
+		assert.equal(call.headers.originator, "siri_llm");
+	}
 	const logout = await f.action({ kind: "logout", accountId });
 	assert.equal(JSON.parse(logout.body).status.revoked, true);
-	assert.equal(new URLSearchParams(f.calls.at(-1).body).get("token"), "secret-new-refresh");
+	assert.equal(f.calls.at(-1).url, issuer + "/oauth/revoke");
+	assert.deepEqual(JSON.parse(f.calls.at(-1).body), { token: "secret-new-refresh", token_type_hint: "refresh_token", client_id: client });
 	const n = f.calls.length;
 	assert.match(content(await ask()), /登录/);
 	assert.equal(f.calls.length, n);
-	assert.doesNotMatch(JSON.stringify([f.logs, f.visible, f.s.notifications, Array.from(f.s.store)]), /secret-original|secret-new|test-code|test@example\.com|fixture-only.{1,15}eyJ/);
+	assert.doesNotMatch(JSON.stringify([f.logs, f.visible, f.s.notifications, Array.from(f.s.store)]), /secret-original|secret-new|secret-device-id|secret-verifier|fixture-workspace|test-code|test@example\.com|fixture-only.{1,15}eyJ/);
 });
 
 test("打包后的面板完成选模、保存、账号名返回及重新读取状态", async () => {
@@ -291,14 +348,14 @@ test("本机订阅将 Siri 图片转换为 input_image，同会话纯文字追�
 	const parts = initial.input[0].content;
 	assert.equal(parts.find(p => p.type === "input_image")?.image_url, png);
 	assert.equal(parts.find(p => p.type === "input_text")?.text, "这是什么颜色");
-	assert.deepEqual(followUp.input, [initial.input[0], { role: "assistant", content: "红色" }, { role: "user", content: "再看一下" }]);
+	assert.deepEqual(followUp.input, [initial.input[0], message("assistant", "红色"), message("user", "再看一下")]);
 	for (const req of requests) {
 		assert.equal(req.store, false);
 		assert.equal(req.stream, true);
 		assert.ok(!("previous_response_id" in req));
 	}
 	await f.ask(siriBody([text("新问题")]));
-	assert.deepEqual(f.sent()[2].input, [{ role: "user", content: "新问题" }], "新会话不应携带历史图片");
+	assert.deepEqual(f.sent()[2].input, [message("user", "新问题")], "新会话不应携带历史图片");
 	assert.doesNotMatch(JSON.stringify([f.logs, f.visible]), /iVBORw0KGgo|secret-original|secret-new/);
 });
 
@@ -320,7 +377,7 @@ test("本机订阅接收视觉智能的纯照片和专用提示词，返回相�
 	assert.equal(next.frames.at(-1).data["session.response.done"].model, "qwenapp-apple-vqa-siri");
 	const followUp = f.sent()[1];
 	assert.match(followUp.instructions, /仅描述照片颜色/);
-	assert.deepEqual(followUp.input, [req.input[0], { role: "assistant", content: "OK" }, { role: "user", content: "颜色深吗" }]);
+	assert.deepEqual(followUp.input, [req.input[0], message("assistant", "OK"), message("user", "颜色深吗")]);
 });
 
 test("本机订阅：视觉智能和带图对话收到空的终态输出时仍返回正文，只给纯图添加问题", async () => {
@@ -421,56 +478,58 @@ test("本机订阅退出时只清除本账号的照片和前文，保留其他�
 	assert.deepEqual(JSON.parse(f.s.store.get(key)), others);
 });
 
-test("发布入口仅明确口令走独立绘图，问答、联网、视觉、前文和两端凭据均隔离", async () => {
-	const origin = "https://images.example.org:8443", key = "M".repeat(43);
+test("发布入口仅明确口令走 Codex 直连绘图，取回不重复生成，改图只发送指定图片和描述", async () => {
 	const b64 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACAQMAAABIeJ9nAAAAA1BMVEUAAIBKwr76AAAADElEQVQI12NgYGAAAAAEAAEnNCcKAAAAAElFTkSuQmCC";
-	const photo = { type: "image_url", image_url: { url: "data:image/png;base64," + b64 } };
-	const paths = [], bodies = [];
-	const f = setup(null, opts => {
-		const body = JSON.parse(opts.body);
-		const path = opts.url.split("/").at(-1);
-		paths.push(path);
-		bodies.push(body);
-		assert.equal(opts.url, origin + "/siri-image/v1/" + path);
-		assert.equal(opts.headers.Authorization, "Bearer " + key);
-		assert.equal(opts["auto-redirect"], false);
-		assert.equal(opts["auto-cookie"], false);
-		assert.equal(opts.insecure, false);
-		assert.doesNotMatch(opts.body, /secret-original|secret-new|question|前文/);
-		if (path === "check") return { status: 200, data: { ok: true } };
-		assert.match(body.id, /^[0-9a-f]{32}$/);
-		if (path === "jobs") return { status: 202, data: { status: "pending", id: body.id } };
-		return { status: 200, data: { status: "done", id: body.id, mime: "image/png", b64 } };
+	const item = { type: "image_generation_call", id: "ig_1", status: "completed", result: b64 };
+	const f = setup(body => {
+		if (body.tools?.[0]?.type !== "image_generation") return;
+		return [
+			{ type: "response.output_item.done", item },
+			{ type: "response.completed", response: { status: "completed", output: [item] } },
+		].map(event => "data: " + JSON.stringify(event) + "\n\n").join("");
 	});
 	const accountId = await f.login();
-	const draft = { Provider: "siwc", WebSearch: "1", ImageBridgeEnabled: "1", ImageBridgeURL: origin, ImageBridgeKey: key };
-	const view = await f.save(draft, accountId);
+	const view = await f.save({ Provider: "siwc", WebSearch: "1", SiwcNativeImage: "1" }, accountId);
 	assert.equal(view.config.label, "ChatGPT 订阅");
-	assert.equal(view.config.image.label, "绘图桥接");
-	assert.equal(view.values.ImageBridgeKey, undefined);
-	assert.deepEqual(view.secrets.ImageBridgeKey, { hint: "" });
-	assert.equal((await f.panelApi("draw", { operation: "check", accountId })).checked, true);
-	const ask = (text, ...parts) => f.ask(siriBody([{ type: "text", text }, ...parts]));
+	assert.equal(view.config.image.label, "Codex 直连");
+	const ask = (prompt, ...parts) => f.ask(siriBody([text(prompt), ...parts]));
 	const reply = await ask("前文，画一张是什么意思？");
 	assert.equal(reply.json.content, "OK");
 	await ask("识别图片", photo);
 	await f.ask(visionBody([photo]), AGENTS.vision);
-	assert.deepEqual(paths, ["check"]);
-	const gen = await ask("请帮我画一张蓝鲸");
+	assert.deepEqual(f.sent().map(r => r.tools), Array(3).fill([{ type: "web_search" }]));
+	const session = eventData(reply.frames, "session.created").id;
+	const choice = eventData(reply.frames, "session.response.choices[].added").choice.id;
+	const gen = await f.ask({ ...siriBody([text("请帮我画一张蓝鲸")]), previous_choice_id: choice }, AGENTS.chat, session);
 	assert.match(JSON.stringify(gen.frames), /image_generator_image/);
-	assert.equal(bodies[1].prompt, "蓝鲸");
-	assert.deepEqual(Object.keys(bodies[1]).sort(), ["id", "prompt"]);
-	assert.deepEqual(paths, ["check", "jobs", "result"]);
+	assert.equal(f.sent().length, 4);
+	const n = f.calls.length;
+	const image = eventData(gen.frames, "session.response.choices[].items[].image_generator_call.images[].added").image;
+	const file = await f.run(image.url);
+	assert.equal(file.status, 200);
+	assert.equal(file.headers["Content-Type"], "image/png");
+	assert.equal(Buffer.from(file.body).toString("base64"), b64);
 	const query = await ask("查看刚才的图");
 	assert.match(JSON.stringify(query.frames), /image_generator_image/);
-	assert.equal(bodies.at(-1).id, bodies[1].id);
-	await ask("改图，给它加上帽子");
-	assert.deepEqual(bodies.at(-2).image, { mime: "image/png", data: b64 });
-	assert.equal(bodies.at(-2).prompt, "给它加上帽子");
-	const n = paths.length;
-	await ask("改图：加月亮", photo);
-	assert.deepEqual(paths.slice(n), ["jobs", "result"]);
 	assert.equal((await f.panelApi("draw", { accountId, operation: "latest" })).b64, b64);
-	assert.ok(f.sent().every(sent => !JSON.stringify(sent).includes(key) && !JSON.stringify(sent).includes("帽子")));
-	assert.ok(!JSON.stringify([...f.logs, ...f.visible]).includes(key));
+	assert.equal(f.calls.length, n, "取回直连图片不产生新网络请求");
+	assert.match(JSON.stringify((await ask("改图，给它加上帽子")).frames), /image_generator_image/);
+	assert.match(JSON.stringify((await ask("改图：加月亮", photo)).frames), /image_generator_image/);
+	const draws = f.sent().slice(3);
+	assert.equal(draws.length, 3);
+	const expected = [["蓝鲸"], ["给它加上帽子", "data:image/png;base64," + b64], ["加月亮", png]];
+	for (const [index, body] of draws.entries()) {
+		const [prompt, url] = expected[index];
+		const input = message("user", prompt);
+		if (url) input.content.push({ type: "input_image", image_url: url, detail: "auto" });
+		assert.deepEqual(body.input, [input]);
+		assert.deepEqual(body.tools, [{ type: "image_generation", output_format: "png" }]);
+		assert.equal(body.stream, true);
+		assert.equal(body.store, false);
+		assert.doesNotMatch(JSON.stringify(body), /secret-original|secret-new|fixture-workspace|前文|识别图片|web_search/);
+	}
+	assert.ok(f.calls.every(c => c.url.startsWith(issuer + "/") || c.url.startsWith(api + "/") || c.url === usage));
+	assert.doesNotMatch(JSON.stringify([f.logs, f.visible]), /secret-original|secret-new|fixture-workspace/);
+	await f.action({ kind: "logout", accountId });
+	assert.equal(f.s.store.get("SiriLLMCodexImage_" + accountId) || "", "");
 });

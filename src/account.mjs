@@ -78,7 +78,7 @@ export async function run() {
 			return complete({});
 		}
 		const cfg = resolveConfig(args);
-		const name = describeAccount(cfg, cfg.ok && supportsBalance(cfg) ? await getBalance(cfg) : undefined);
+		const name = describeAccount(cfg, cfg.ok && cfg.provider !== "siwc" && supportsBalance(cfg) ? await getBalance(cfg) : undefined);
 		const id = accountId(globalThis.$request?.headers);
 		const headers = { "Content-Type": "application/json; charset=utf-8" };
 		if (cfg.provider === "siwc") {

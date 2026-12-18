@@ -68,8 +68,8 @@ export function recordPass(feature) {
  * 记录一次「测试模型」的结果（不计入累计次数）。只存这几项，模型的回答不存。
  * @param {{ok:boolean,ms:number,provider?:string,model?:string,error?:string}} result 测试结果
  */
-export function recordTest({ ok, ms, provider, model, error }) {
-	patchState({ test: { ok, ms, provider, model, t: Date.now(), error: error?.slice(0, 200) } });
+export function recordTest({ ok, ms, provider, model, error, servedModel, accountId }) {
+	patchState({ test: { ok, ms, provider, model, ...(servedModel && { servedModel }), ...(accountId && { accountId }), t: Date.now(), error: error?.slice(0, 200) } });
 }
 
 /** 清除累计次数、放行次数、请求记录、最近一次请求和测试结果（余额缓存和已生成的图片不动） */

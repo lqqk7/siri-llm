@@ -15,9 +15,8 @@ import { describeEntry, describeTest } from "./panel.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS, resolveProviderName } from "./providers.mjs";
 import { clearSettings, loadArgs, readSettings, saveSettings } from "./settings.mjs";
 import { isSettingName, normalizeValues } from "./settings-rules.mjs";
-import { runImageJob } from "./siwc/image-bridge.mjs";
 import { EFFORTS, commonEfforts } from "./siwc/effort.mjs";
-import { effortField, normalizeImageOrigin, phoneEffortKey, phoneModelKey, phonePlan } from "./siwc/runtime.mjs";
+import { effortField, nativeKey, phoneEffortKey, phoneModelKey, phonePlan } from "./siwc/runtime.mjs";
 import { readState, recordTest, resetStats } from "./state.mjs";
 import { testModel } from "./test-model.mjs";
 import { THINKING_CATALOG } from "./thinking.mjs";
@@ -93,16 +92,15 @@ export function buildView() {
 	const values = {};
 	const secrets = {};
 	const phoneStatus = phonePlan?.status();
-	const hidden = name => phonePlan ? Object.hasOwn(CODEX_DEFAULTS, name) : name.startsWith("ImageBridge");
-	if (globalThis.__SIRI_LLM_SIWC__ !== false && phonePlan) {
-		values.ImageBridgeEnabled = args.ImageBridgeEnabled === "1" ? "1" : "0";
-		values.ImageBridgeURL = args.ImageBridgeURL || "";
-		secrets.ImageBridgeKey = args.ImageBridgeKey ? { hint: "" } : null;
-	}
-	const saved = Object.keys(readSettings()).filter(name => !name.startsWith(phoneModelKey()) && !name.startsWith(phoneEffortKey()) && !hidden(name));
+	const hidden = name => name.startsWith("ImageBridge") || (phonePlan && Object.hasOwn(CODEX_DEFAULTS, name));
+	const saved = Object.keys(readSettings()).filter(name => !name.startsWith("Siwc") && !hidden(name));
 	if (globalThis.__SIRI_LLM_SIWC__ !== false && phoneStatus) {
 		const selected = phoneStatus.activeId && args[phoneModelKey(phoneStatus.activeId)];
 		values.SiwcModel = selected || "auto";
+		values.SiwcShowModel = args.SiwcShowModel === "1" ? "1" : "0";
+		if (phoneStatus.accounts.some(a => a.id === phoneStatus.activeId && a.kind === "codex" && a.enabled)) {
+			values.SiwcNativeImage = args[nativeKey(phoneStatus.activeId)] === "1" ? "1" : "0";
+		}
 		if (selected) saved.push("SiwcModel");
 		if (phoneStatus.activeId) {
 			const prefix = phoneEffortKey(phoneStatus.activeId);
@@ -148,7 +146,7 @@ export function buildView() {
 
 	const balanceSupported = cfg.ok && supportsBalance(cfg);
 	const balance = balanceSupported ? cachedBalance(cfg) : undefined;
-	const test = state.test?.provider === cfg.provider && state.test?.model === cfg.model ? state.test : null;
+	const test = state.test?.provider === cfg.provider && state.test?.model === cfg.model && (!state.test?.accountId || state.test.accountId === cfg.accountId) ? state.test : null;
 	const records = Array.isArray(state.history) ? state.history : [];
 	const finished = records.filter(entry => entry.ok === true && typeof entry.ms === "number");
 	const phone = cfg.provider === "siwc";
@@ -195,10 +193,6 @@ export function buildView() {
 
 /** 更换地址时必须重新配对，防止模型列表、测试或保存后把原密钥转发给另一台机器。 */
 function checkPairing(current, set, remove = []) {
-	if (globalThis.__SIRI_LLM_SIWC__ !== false && current.ImageBridgeKey && !Object.hasOwn(set, "ImageBridgeKey") && !remove.includes("ImageBridgeKey")) {
-		const after = remove.includes("ImageBridgeURL") ? "" : set.ImageBridgeURL ?? current.ImageBridgeURL;
-		if (normalizeImageOrigin(current.ImageBridgeURL) !== normalizeImageOrigin(after)) throw new ApiError("绘图桥接地址已变更，请重新填写配对密钥或清除原密钥。");
-	}
 	if (!current.CodexKey || Object.hasOwn(set, "CodexKey") || remove.includes("CodexKey")) return;
 	const before = current.CodexURL ?? "";
 	const after = remove.includes("CodexURL") ? "" : set.CodexURL ?? before;
@@ -215,6 +209,7 @@ function draftArgs(values, accountId) {
 	const { values: clean, errors } = normalizeValues(values ?? {});
 	if (errors.length > 0) throw new ApiError(errors.map(item => item.error).join("\n"));
 	if (globalThis.__SIRI_LLM_SIWC__ !== false) {
+		routeNative(clean, accountId);
 		const efforts = Object.keys(clean).filter(isEffort);
 		if (accountId !== undefined || clean.SiwcModel || efforts.length) checkPhoneAccount(accountId);
 		for (const field of efforts) {
@@ -271,6 +266,7 @@ async function save({ set = {}, remove = [], accountId }) {
 			const status = phonePlan?.status();
 			if (!status?.accounts.some(account => account.id === status.activeId && account.enabled)) throw new ApiError("请先登录 ChatGPT 并授权本机使用订阅额度。");
 		}
+		routeNative(values, accountId, remove);
 		const fields = Object.keys(values).filter(isEffort);
 		const reset = remove.filter(isEffort);
 		const changeModel = values.SiwcModel || remove.includes("SiwcModel");
@@ -319,8 +315,9 @@ async function test({ values, prompt, accountId }) {
 	if (!cfg.ok) return { ok: false, error: plain(cfg.error) };
 	const text = typeof prompt === "string" ? prompt.trim().slice(0, 2000) : "";
 	const { reply, sources, ...result } = await testModel(cfg, { ...(text && { text }), timeout: Math.min(cfg.timeout, WAIT.test) });
-	recordTest(result);
-	return { ok: result.ok, label: cfg.label, model: cfg.model, ms: result.ms, ...(result.ok ? { reply, ...(sources && { sources }) } : { error: result.error }) };
+	if (globalThis.__SIRI_LLM_SIWC__ !== false && cfg.provider === "siwc") checkPhoneAccount(cfg.accountId);
+	recordTest({ ...result, accountId: cfg.accountId });
+	return { ok: result.ok, label: cfg.label, model: cfg.model, ...(globalThis.__SIRI_LLM_SIWC__ !== false && result.servedModel && { servedModel: result.servedModel }), ms: result.ms, ...(result.ok ? { reply, ...(sources && { sources }) } : { error: result.error }) };
 }
 
 /**
@@ -356,6 +353,17 @@ async function models({ values, target, accountId }) {
 	}
 }
 
+function routeNative(values, accountId, remove = []) {
+	const name = "SiwcNativeImage";
+	const index = remove.indexOf(name);
+	if (index < 0 && !Object.hasOwn(values, name)) return;
+	checkPhoneAccount(accountId);
+	if (!phonePlan.status().accounts.some(a => a.id === accountId && a.kind === "codex")) throw new ApiError("直连绘图需要先用 Codex 设备码登录。");
+	if (index >= 0) remove[index] = nativeKey(accountId);
+	else values[nativeKey(accountId)] = values[name];
+	delete values[name];
+}
+
 function checkPhoneAccount(accountId) {
 	const status = phonePlan?.status();
 	if (!accountId || status?.activeId !== accountId || !status.accounts.some(a => a.id === accountId && a.enabled)) {
@@ -389,9 +397,9 @@ async function draw({ values, prompt, operation, accountId }) {
 	const started = Date.now();
 	const base = { label: image.label, model: image.model };
 	try {
-		if (globalThis.__SIRI_LLM_SIWC__ !== false && image.provider === "image-bridge") {
+		if (globalThis.__SIRI_LLM_SIWC__ !== false && image.provider === "codex-image") {
 			checkPhoneAccount(accountId);
-			const result = await runImageJob(image, accountId, { operation, prompt: text }, 45);
+			const { published, ...result } = await phonePlan.draw(image, accountId, { operation, prompt: text }, WAIT.draw);
 			checkPhoneAccount(accountId);
 			return { ok: true, ...base, ms: Date.now() - started, ...result };
 		}
@@ -413,7 +421,7 @@ async function balance() {
 	const cfg = resolveConfig(loadArgs());
 	if (!cfg.ok || !supportsBalance(cfg)) return { ok: true, balance: null };
 	const text = await getBalance(cfg, { force: true, timeout: WAIT.balance });
-	return { ok: true, balance: text ?? null, accountName: describeAccount(cfg, text) };
+	return { ok: true, ...(globalThis.__SIRI_LLM_SIWC__ !== false && cfg.codexOAuth && { accountId: cfg.accountId }), balance: text ?? null, accountName: describeAccount(cfg, text) };
 }
 
 const ACTIONS = {

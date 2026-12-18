@@ -2,9 +2,9 @@ import { base64ToBytes, describeImage } from "../bytes.mjs";
 
 // 只接收 Siri 已经内嵌的静态图，不解析外部 URL。检查封装头、尾和 MIME，像素解码交给模型服务。
 // 只解码头尾，避免大图在 iPhone 脚本中额外复制整份二进制。
-export function validPhoto(part) {
+export function validPhoto(part, maxChars = 4_194_304) {
 	const { type, mime, data } = part ?? {};
-	if (type !== "image" || typeof data !== "string" || data.length < 32 || data.length > 4_194_304 || data.length % 4) return false;
+	if (type !== "image" || typeof data !== "string" || data.length < 32 || data.length > maxChars || data.length % 4) return false;
 	if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return false;
 	const head = base64ToBytes(data.slice(0, 48));
 	const info = describeImage(head);

@@ -1,18 +1,16 @@
 import { forgetSubscriptionHistory } from "../session.mjs";
-import { createAuth } from "./auth.mjs";
 import { createVerifier, random, sha256 } from "./crypto.mjs";
+import { createDeviceAuth } from "./device-auth.mjs";
+import { createCodexTools } from "./codex-tools.mjs";
 import { createInference } from "./inference.mjs";
 
 export const ORIGIN = "http://127.0.0.1:6152";
 export const PANEL = ORIGIN + "/siri-llm/";
-const CALLBACK = ORIGIN + "/auth/callback";
 const RECEIPT = "SiriLLMAccountReceipt";
-// 只接收本应用的检查或授权。其他本地客户端的回调不进入脚本。
-export const CALLBACK_PATTERN = String.raw`^http:\/\/127\.0\.0\.1:6152\/auth\/callback\?(?:check=siri_llm_[\w-]+|(?:[^#]*&)?state=siri_llm_[\w-]+(?:&[^#]*)?)$`;
 export const LOCAL_PATTERN = String.raw`^http:\/\/127\.0\.0\.1:6152\/siri-llm\/(?:action)?$`;
 const paths = {
-	GET: /^https:\/\/(?:auth\.openai\.com\/\.well-known\/(?:jwks\.json|openid-configuration)|api\.openai\.com\/v1\/models)$/,
-	POST: /^https:\/\/(?:auth\.openai\.com\/(?:api\/accounts\/oauth\/(?:token|revoke)|oauth\/revoke)|api\.openai\.com\/v1\/responses)$/,
+	GET: /^https:\/\/(?:auth\.openai\.com\/\.well-known\/jwks\.json|chatgpt\.com\/backend-api\/(?:codex\/models\?client_version=0\.178\.0|wham\/usage))$/,
+	POST: /^https:\/\/(?:auth\.openai\.com\/(?:oauth\/(?:token|revoke)|api\/accounts\/deviceauth\/(?:usercode|token))|chatgpt\.com\/backend-api\/codex\/responses)$/,
 };
 
 // 直接使用 Surge 的请求接口。禁用重定向、自动 Cookie 和第三方提供商自定义请求头。
@@ -46,8 +44,10 @@ export function createHost(storage = globalThis.$persistentStore, send = request
 	function write(data) {
 		if (!storage.write(JSON.stringify(data))) throw new Error("无法在本机保存授权。");
 	}
-	const auth = createAuth({ read, write, request: send, random, sha256, verify: createVerifier({ request: send }) });
-	const inference = createInference({ auth, request: send });
+	const common = { read, write, request: send, random, verify: createVerifier({ request: send }) };
+	const device = createDeviceAuth(common);
+	const inference = createInference({ auth: { status }, codex: device, request: send });
+	const tools = createCodexTools({ device, status, request: send, storage, listModels: inference.listModels });
 
 	// 同源面板用短期防伪令牌。与 OpenAI 签发的令牌完全独立。
 	function pageTicket(candidate) {
@@ -61,42 +61,31 @@ export function createHost(storage = globalThis.$persistentStore, send = request
 		return data.page.id;
 	}
 
-	function preflight({ accountId }) {
-		if (typeof globalThis.crypto?.getRandomValues !== "function" || typeof TextEncoder !== "function" || typeof TextDecoder !== "function" || typeof BigInt !== "function" || typeof URLSearchParams !== "function") {
-			throw new Error("当前引擎不支持安全登录。请升级 Surge 并使用 WebView。");
-		}
-		const data = read() ?? { accounts: [], activeId: null };
-		if (accountId && !data.accounts.some(a => a.id === accountId)) throw new Error("请重新选择账号。");
-		const url = CALLBACK + "?check=siri_llm_" + random(24);
-		data.check = { url, accountId, created: Date.now() };
-		write(data);
-		return url;
-	}
-
-	// 由 Safari 实际访问回环地址验证监听。未命中本机脚本时，浏览器不会进入授权页。
-	async function callback(url) {
-		if (!new RegExp(CALLBACK_PATTERN).test(url)) throw new Error("回调地址不正确。");
-		if (url.includes("?check=")) {
-			const data = read();
-			const check = data?.check;
-			if (url !== check?.url || Date.now() < check.created || Date.now() - check.created > 60000) throw new Error("回调检查已过期。");
-			delete data.check;
-			write(data);
-			return { authorize: await auth.begin({ redirectUri: CALLBACK, accountId: check.accountId }) };
-		}
-		const result = await auth.complete(url);
-		return { enabled: result.accounts.some(a => a.id === result.activeId && a.enabled) };
-	}
-
 	async function action({ kind, accountId }) {
 		try {
-			if (kind === "login") return { ok: true, url: preflight({ accountId }) };
+			if (kind === "device-start") return { ok: true, ...await device.start({ accountId }) };
+			if (kind === "device-poll") return { ok: true, ...await device.poll() };
+			if (kind === "device-cancel") {
+				device.cancel();
+				return { ok: true };
+			}
 			if (typeof accountId === "string" && (kind === "select" || kind === "logout")) {
-				const status = kind === "select" ? auth.select(accountId) : await auth.logout(accountId);
-				if (kind === "logout") status.historyCleared = forgetSubscriptionHistory(accountId);
-				return { ok: true, status };
+				if (kind === "select") {
+					const data = read();
+					if (!data?.accounts.some(a => a.id === accountId && a.kind === "codex" && a.codex)) return { ok: false, error: "请重新登录。" };
+					data.activeId = accountId;
+					delete data.devicePending;
+					write(data);
+					return { ok: true, status: status() };
+				}
+				const { revoked } = await device.logout(accountId);
+				tools.clearDrawing(accountId);
+				return { ok: true, status: { ...status(), revoked, historyCleared: forgetSubscriptionHistory(accountId) } };
 			}
 		} catch (error) {
+			if (typeof kind === "string" && kind.startsWith("device-") && ["AUTH_INVALID", "DEVICE_EXPIRED", "ACCOUNT_CHANGED", "AUTH_STORAGE", "AUTH_NETWORK"].includes(error.code)) {
+				return { ok: false, error: error.message, ...(kind === "device-poll" && !status().devicePending && { expired: true }) };
+			}
 			return { ok: false, error: error.code === "AUTH_BUSY" ? "订阅正在续期，请稍后重试。" : "操作失败。请确认在新版 Surge 中运行并检查本机存储。" };
 		}
 		return { ok: false, error: "登录操作无效。" };
@@ -104,7 +93,13 @@ export function createHost(storage = globalThis.$persistentStore, send = request
 
 	function status() {
 		try {
-			return auth.status();
+			const devicePending = device.pending();
+			const data = read() ?? { accounts: [], activeId: null };
+			const accounts = data.accounts.filter(a => a.kind === "codex").map(({ id, label, kind, codex }) => ({
+				id, label, kind, signedIn: !!codex, enabled: !!codex, expiresAt: codex?.expiresAt ?? 0,
+			}));
+			const activeId = accounts.find(a => a.id === data.activeId && a.enabled)?.id ?? null;
+			return { accounts, activeId, ...(devicePending && { devicePending }) };
 		} catch {
 			return { accounts: [], activeId: null, unavailable: true };
 		}
@@ -128,5 +123,5 @@ export function createHost(storage = globalThis.$persistentStore, send = request
 			return "unavailable";
 		}
 	}
-	return { ...inference, status, callback, action, pageTicket, recordName, nameStatus };
+	return { ...inference, usage: tools.usage, draw: tools.draw, status, action, pageTicket, recordName, nameStatus };
 }

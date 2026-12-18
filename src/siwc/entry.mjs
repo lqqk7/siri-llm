@@ -4,7 +4,7 @@ import { run as siri } from "../main.mjs";
 import { runPanel } from "../panel.mjs";
 import { run as image } from "../serve-image.mjs";
 import { run as web } from "../web.mjs";
-import { CALLBACK_PATTERN, LOCAL_PATTERN, createHost } from "./host.mjs";
+import { LOCAL_PATTERN, createHost } from "./host.mjs";
 import { local } from "./local.mjs";
 import { registerPhonePlan } from "./runtime.mjs";
 
@@ -12,7 +12,7 @@ import { registerPhonePlan } from "./runtime.mjs";
 async function run() {
 	const host = createHost();
 	const req = globalThis.$request;
-	if (req && [LOCAL_PATTERN, CALLBACK_PATTERN].some(pattern => new RegExp(pattern).test(req.url))) {
+	if (req && new RegExp(LOCAL_PATTERN).test(req.url)) {
 		return globalThis.$done(await local(req, host));
 	}
 	registerPhonePlan(host);

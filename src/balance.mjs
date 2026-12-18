@@ -1,3 +1,4 @@
+import { phonePlan } from "./siwc/runtime.mjs";
 import { USER_AGENT } from "./constants.mjs";
 import { fetch } from "./deps.mjs";
 import { failureText } from "./llm.mjs";
@@ -50,14 +51,15 @@ function fingerprint(key) {
 }
 
 /** 缓存的余额属于哪个账号：服务商 + 密钥指纹 */
-const balanceId = cfg => `${cfg.provider}:${fingerprint(cfg.key)}`;
+const subscription = cfg => globalThis.__SIRI_LLM_SIWC__ !== false && cfg.provider === "siwc" && cfg.codexOAuth && !!cfg.accountId;
+const balanceId = cfg => subscription(cfg) ? "siwc:" + cfg.accountId : `${cfg.provider}:${fingerprint(cfg.key)}`;
 
 /**
  * 这家服务商能不能查余额。
  * @param {{provider:string}} cfg resolveConfig 的成功结果
  * @returns {boolean} 能查返回 true
  */
-export const supportsBalance = cfg => Object.hasOwn(SOURCES, cfg.provider);
+export const supportsBalance = cfg => Object.hasOwn(SOURCES, cfg.provider) || !!subscription(cfg);
 
 /**
  * 只读缓存里的余额，不发请求。
@@ -65,9 +67,9 @@ export const supportsBalance = cfg => Object.hasOwn(SOURCES, cfg.provider);
  * @returns {string|undefined} 缓存的余额文本；这家不支持、没有缓存、或缓存是别的密钥的，都是 undefined
  */
 export function cachedBalance(cfg) {
-	if (!supportsBalance(cfg) || !cfg.key) return undefined;
+	if (!supportsBalance(cfg) || (!cfg.key && !subscription(cfg))) return undefined;
 	const saved = readState().balance;
-	return saved?.id === balanceId(cfg) ? saved.text : undefined;
+	return saved?.id === balanceId(cfg) && (!subscription(cfg) || Date.now() - saved.t < TTL) ? saved.text : undefined;
 }
 
 /**
@@ -77,12 +79,22 @@ export function cachedBalance(cfg) {
  * @returns {Promise<string|undefined>} 如 ¥110.00；这家不支持或查不到时为 undefined
  */
 export async function getBalance(cfg, { force = false, timeout = 5 } = {}) {
-	if (!supportsBalance(cfg) || !cfg.key) return undefined;
+	if (!supportsBalance(cfg) || (!cfg.key && !subscription(cfg))) return undefined;
 	const source = SOURCES[cfg.provider];
 	const id = balanceId(cfg);
 	const saved = readState().balance;
 	const cached = saved?.id === id ? saved : undefined;
 	if (cached && !force && Date.now() - cached.t < TTL) return cached.text;
+	if (globalThis.__SIRI_LLM_SIWC__ !== false && subscription(cfg)) {
+		try {
+			const text = await phonePlan.usage(cfg.accountId, timeout);
+			if (phonePlan.status().activeId !== cfg.accountId) return undefined;
+			if (text) saveBalance({ id, text });
+			return text;
+		} catch {
+			return undefined;
+		}
+	}
 	try {
 		const response = await fetch({
 			url: source.url,

@@ -247,5 +247,10 @@ export function publishImage(bytes) {
 	const info = inspectImage(bytes);
 	const id = randomHex(32);
 	saveImage({ id, mime: info.mime, b64: bytesToBase64(bytes) });
+	return publishedImage(id, info);
+}
+
+// 已缓存的图片沿用原地址，重复查看不写入第二份，也不挤占其他图片的缓存。
+export function publishedImage(id, info) {
 	return { id, mime: info.mime, url: `https://${IMAGE_HOST}${IMAGE_PATH}${id}.${info.ext}`, width: info.width, height: info.height };
 }

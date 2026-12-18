@@ -1,24 +1,21 @@
 import { renderModule } from "../module.mjs";
-import { CALLBACK_PATTERN, LOCAL_PATTERN } from "./host.mjs";
+import { LOCAL_PATTERN } from "./host.mjs";
 
-export const VERSION = "1.9.0-beta.6";
+export const VERSION = "1.10.0-beta.1";
 export const FILE = "SiriLLM.siwc.js";
 
 export function modules(scriptBase = "") {
 	const base = scriptBase.replace(/\/+$/, "");
 	const script = (base ? base + "/" : "") + FILE;
-	const hooks = [
-		`SiriLLM.local = type=http-request, pattern=${LOCAL_PATTERN}, requires-body=1, max-size=2048, timeout=60, engine=webview, script-path=${script}`,
-		`SiriLLM.callback = type=http-request, pattern=${CALLBACK_PATTERN}, timeout=45, engine=webview, script-path=${script}`,
-	].join("\n");
+	const hooks = `SiriLLM.local = type=http-request, pattern=${LOCAL_PATTERN}, requires-body=1, max-size=2048, timeout=60, engine=webview, script-path=${script}`;
 	const login = [
 		"#!name = Siri 大模型 · 本机登录测试",
-		"#!desc = 用 Safari 打开 http://127.0.0.1:6152/siri-llm/ 进行 ChatGPT 登录和单次测试。无需解密。不会接管 Siri。请关闭局域网代理共享。",
+		"#!desc = 用 Safari 打开 http://127.0.0.1:6152/siri-llm/ 进行 Codex 设备码登录和单次测试。无需解密。不会接管 Siri。请关闭局域网代理共享。",
 		"#!version = " + VERSION, "#!category = 测试", "", "[Script]", hooks, "",
 	].join("\n");
-	const full = renderModule({ version: VERSION, date: "2026-12-17 23:42:53", scriptBase: base })
+	const full = renderModule({ version: VERSION, date: "2026-12-18 12:51:17", scriptBase: base })
 		.replace(/^#!name = .*/m, "#!name = Siri 大模型 · 本机订阅测试")
-		.replace(/^#!desc = /m, "#!desc = 本机订阅支持按账号及模型设置思考强度、识图、带图追问、按需搜索、自定义账号名和可选的独立绘图桥接。先停用其他版本。登录入口 http://127.0.0.1:6152/siri-llm/ 。Siri 接管需要原项目的 HTTPS 解密。\\n")
+		.replace(/^#!desc = /m, "#!desc = 通过 Codex 设备码登录 ChatGPT 订阅，支持额度、实际模型显示和直连绘图。先停用其他版本。登录入口 http://127.0.0.1:6152/siri-llm/ 。Siri 接管需要原项目的 HTTPS 解密。\\n")
 		.replace("├ codex: ChatGPT 订阅（请在设置面板配对 Mac）", "├ siwc: ChatGPT 订阅（在设置面板登录）")
 		.replaceAll("订阅配对密钥只在本机面板填写。", "")
 		.replace("显示「模型名 · 余额」（默认）", "显示自定名称（本机订阅默认显示服务商）")

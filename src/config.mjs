@@ -3,7 +3,7 @@ import { DEFAULT_COMPOSE_PROMPT } from "./compose.mjs";
 import { customProviderId, parseProviderId, readCustom, resolveCustom } from "./custom.mjs";
 import { DEFAULT_VISION_PROMPT } from "./vision.mjs";
 import { DEFAULT_PROVIDER, PROVIDERS, resolveProviderName, resolveServerTools } from "./providers.mjs";
-import { bridgeConfig, isSubscription, phoneEffortKey, phoneModelKey, phonePlan } from "./siwc/runtime.mjs";
+import { nativeImageConfig, isSubscription, phoneEffortKey, phoneModelKey, phonePlan } from "./siwc/runtime.mjs";
 import { buildChatThinkingBody, buildImageThinkingExtra, findThinkingEntry } from "./thinking.mjs";
 import { isGeminiURL, normalizeRelayURL } from "./urls.mjs";
 
@@ -112,7 +112,7 @@ function imageExtra(baseURL, model, own = {}, thinkingLevel = "") {
 function resolveImage(args) {
 	// 使用订阅时，保留旧绘图设置，但不请求其他服务商。
 	const provider = resolveProviderName(args.Provider);
-	if (globalThis.__SIRI_LLM_SIWC__ !== false && provider === "siwc") return bridgeConfig(args);
+	if (globalThis.__SIRI_LLM_SIWC__ !== false && provider === "siwc") return nativeImageConfig(args);
 	if (isSubscription(provider)) return null;
 	const text = key => args[key] ?? "";
 	const raw = text("ImageProvider");
@@ -191,7 +191,11 @@ function resolveBuiltin(name, text) {
 		if (!account.enabled) return failed("请重新登录 ChatGPT 并授权使用订阅额度。");
 		const selected = text(phoneModelKey(account.id)) || model;
 		const effort = text(phoneEffortKey(account.id, selected)) || "auto";
-		return { ok: true, provider: name, label: preset.label, format: preset.format, model: selected, effort, vision: preset.vision, site: preset.site, accountId: account.id, accountLabel: account.label };
+		return {
+			ok: true, provider: name, label: preset.label, format: preset.format, model: selected, effort, vision: preset.vision, site: preset.site,
+			accountId: account.id, accountLabel: account.label, ...(account.kind === "codex" && { codexOAuth: true }),
+			...(text("SiwcShowModel") === "1" && { showModel: true }),
+		};
 	}
 	const key = text(`${preset.arg}Key`).replace(/^Bearer\s+/i, "");
 	const body = preset.body?.(model) ?? {};

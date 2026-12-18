@@ -2,9 +2,12 @@ import { extractAnnotations } from "../llm.mjs";
 import { EFFORTS, commonEfforts, effortLevels } from "./effort.mjs";
 import { validPhoto } from "./photo.mjs";
 
-// https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference
+// 订阅模块限定 Codex 设备授权，兼容接口仅供原授权协议的单元测试。
 // 只向官方端点发送此授权的令牌。既不接受自定义地址，也不继承 API 服务商的额外参数。
 const ROOT = "https://api.openai.com/v1";
+const CODEX_ROOT = "https://chatgpt.com/backend-api/codex";
+const CODEX_MODELS = "/models?client_version=0.178.0";
+const modelId = value => typeof value === "string" && /^[\w.-][\w.:-]{0,127}$/.test(value);
 const EXPIRED = Symbol("unauthorized");
 const LOGIN = "请检查当前 ChatGPT 账号的登录和订阅授权。";
 const INVALID = "ChatGPT 的流式响应格式异常，请重试。";
@@ -54,7 +57,7 @@ function catalog(body) {
 	const seen = new Set();
 	for (const row of rows) {
 		const { slug, display_name } = row ?? {};
-		if (row?.visibility !== "list" || typeof slug !== "string" || !/^[\w.-][\w.:-]{0,127}$/.test(slug) || seen.has(slug)) continue;
+		if (row?.visibility !== "list" || !modelId(slug) || seen.has(slug)) continue;
 		seen.add(slug);
 		// supports_search_tool 指工具检索，不等于联网搜索。缺少能力说明时交给官方接口判断。
 		const images = Array.isArray(row.input_modalities) ? row.input_modalities.includes("image") : undefined;
@@ -87,7 +90,7 @@ function selectModel(models, question) {
 
 // Surge 在请求结束后一次交付 SSE。只接受完成回合，不能把失败或断流前的分片当成答案。
 function streamText(body, question) {
-	let completed = false, finalText = "", reasoning = false;
+	let completed = false, finalText = "", reasoning = false, servedModel;
 	const annotations = [], seen = new Set(), pending = new Set(), searches = new Set();
 	// 终态不一定重发正文。按输出项和内容序号暂存分片，完整快照覆盖同一段，不能重复拼接。
 	const messages = new Set(), keys = new Map();
@@ -181,6 +184,10 @@ function streamText(body, question) {
 		if (type === "error" || type === "response.failed" || event.error || event.response?.error) {
 			upstreamError(event.response?.error ?? event.error ?? event, undefined, question);
 		}
+		// 实际模型只取响应元数据。终态未重复型号时保留创建事件给出的值。
+		if (type === "response.created" || type === "response.in_progress" || type === "response.completed") {
+			if (event.response?.model !== undefined) servedModel = event.response.model;
+		}
 		if (type === "response.cancelled" || type === "response.incomplete") fail("ChatGPT 未完成回答，请缩短问题后重试。");
 		if (type.startsWith("response.refusal.") || event.part?.type === "refusal") fail("ChatGPT 拒绝了此次请求。");
 		if (type.startsWith("response.web_search_call.")) search(event.item_id, type.split(".").pop());
@@ -225,7 +232,7 @@ function streamText(body, question) {
 		const detail = [photos && "图片 " + photos, reasoning && "有推理", searches.size && "搜索 " + searches.size, "正文 0"].filter(Boolean).join("，");
 		fail("ChatGPT 没有返回文字。已完成（" + detail + "）。" + (searches.size ? "请关闭联网搜索后再试。" : "请换个问法重试。"));
 	}
-	return { text, ...(annotations.length && { annotations }) };
+	return { text, ...(annotations.length && { annotations }), ...(modelId(servedModel) && !/^(?:auto$|sk-|eyJ[\w-]+\.)/i.test(servedModel) && { servedModel }) };
 }
 
 function messageInput(messages) {
@@ -252,9 +259,18 @@ function messageInput(messages) {
 	});
 }
 
+// Codex 要求显式消息类型和分角色的内容块。图片已经通过 messageInput 校验。
+function codexInput(input) {
+	return input.map(({ role, content }) => ({
+		type: "message", role,
+		content: Array.isArray(content) ? content : [{ type: role === "assistant" ? "output_text" : "input_text", text: content }],
+	}));
+}
+
 // 错误代理可能回显旧令牌或新令牌，引用网址还可能经过百分号编码。
 function checkAnswer(reply, tokens) {
 	const containsToken = value => tokens.some(token => value.includes(token));
+	if (reply.servedModel && containsToken(reply.servedModel)) delete reply.servedModel;
 	if (containsToken(reply.text)) fail("ChatGPT 返回内容异常。");
 	for (const { url_citation: { title, url } } of reply.annotations ?? []) {
 		for (const value of [title, url]) {
@@ -266,12 +282,18 @@ function checkAnswer(reply, tokens) {
 }
 
 /** 每次操作绑定同一账号和令牌。401 只重授权一次，再用新令牌重新获取目录。 */
-export function createInference({ auth, request }) {
+export function createInference({ auth, codex, request }) {
 	async function execute(timeout, question) {
 		const deadline = Date.now() + timeout * 1000;
-		const accountId = auth.status?.()?.activeId;
+		const state = auth.status?.();
+		const accountId = state?.activeId;
+		const channel = status => status?.accounts?.find(a => a.id === accountId)?.kind;
+		const kind = channel(state);
+		const useCodex = globalThis.__SIRI_LLM_SIWC__ === true || kind === "codex";
+		if (useCodex && kind !== "codex") fail(LOGIN);
 		const check = () => {
-			if (auth.status && (!accountId || auth.status()?.activeId !== accountId)) fail("ChatGPT 账号已切换或退出，请重新选择账号。");
+			const current = auth.status?.();
+			if (auth.status && (!accountId || current?.activeId !== accountId || channel(current) !== kind)) fail("ChatGPT 账号已切换或退出，请重新选择账号。");
 			const remaining = Math.ceil((deadline - Date.now()) / 1000);
 			if (!(remaining > 0)) fail("ChatGPT 请求超时。");
 			return remaining;
@@ -280,8 +302,16 @@ export function createInference({ auth, request }) {
 		let token;
 		for (let attempt = 0; attempt < 2; attempt++) {
 			check();
+			let workspace;
 			try {
-				token = await auth.access({ accountId, ...(attempt && { force: true, previousToken: token }) });
+				const options = { accountId, ...(attempt && { force: true, previousToken: token }) };
+				if (useCodex) {
+					const grant = await codex.access(options);
+					token = grant.token;
+					workspace = grant.accountId;
+					if (typeof workspace !== "string" || !/^[\w-]{1,180}$/.test(workspace)) fail(LOGIN);
+					tokens.push(workspace);
+				} else token = await auth.access(options);
 			} catch (error) {
 				if (error?.code === "AUTH_BUSY" || error?.code === "AUTH_NETWORK") fail("ChatGPT 授权暂时不可用，请稍后重试。");
 				if (error?.code === "PLAN_DISABLED") fail("请在 ChatGPT 登录时授权使用订阅额度。");
@@ -291,9 +321,10 @@ export function createInference({ auth, request }) {
 			tokens.push(token);
 			const send = async (path, body) => {
 				const headers = { Authorization: "Bearer " + token, Accept: body ? "text/event-stream" : "application/json" };
+				if (useCodex) Object.assign(headers, { "ChatGPT-Account-Id": workspace, originator: "siri_llm", "User-Agent": "SiriLLM/1.0 (Surge)" });
 				if (body) headers["Content-Type"] = "application/json";
 				const options = {
-					url: ROOT + path, method: body ? "POST" : "GET", headers, ...(body && { body: JSON.stringify(body) }),
+					url: (useCodex ? CODEX_ROOT : ROOT) + path, method: body ? "POST" : "GET", headers, ...(body && { body: JSON.stringify(body) }),
 					timeout: check(), redirection: false, "auto-redirect": false, "auto-cookie": false,
 				};
 				let response;
@@ -309,11 +340,12 @@ export function createInference({ auth, request }) {
 				return response.body;
 			};
 			try {
-				const models = catalog(await send("/models"));
+				const models = catalog(await send(useCodex ? CODEX_MODELS : "/models"));
 				if (models.some(row => tokens.some(value => row.slug.includes(value) || row.display_name.includes(value)))) fail("ChatGPT 模型列表异常。");
 				if (!question) return models.map(({ slug, display_name, levels }) => ({ slug, display_name, ...(levels.length && { levels }) }));
 				const { slug: model, levels } = selectModel(models, question);
-				const body = { model, input: question.input, ...(question.system && { instructions: question.system }), store: false, stream: true };
+				const input = useCodex ? codexInput(question.input) : question.input;
+				const body = { model, input, ...((useCodex || question.system) && { instructions: question.system }), store: false, stream: true };
 				// 每次按本轮实际选中的模型重新校验。自动选型或续期后可用档位可能变化。
 				if (levels.includes(question.effort) && (question.model !== "auto" || commonEfforts(models).includes(question.effort))) {
 					body.reasoning = { effort: question.effort };

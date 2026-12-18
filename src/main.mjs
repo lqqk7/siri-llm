@@ -10,7 +10,7 @@ import { notify } from "./notify.mjs";
 import { APP, FIX_HINT, PARAMS } from "./platform.mjs";
 import { recallConversation, rememberConversation } from "./session.mjs";
 import { loadArgs } from "./settings.mjs";
-import { imageCommand, siriImageJob } from "./siwc/image-bridge.mjs";
+import { imageCommand, siriImageJob } from "./siwc/drawing.mjs";
 import { phonePlan } from "./siwc/runtime.mjs";
 import { IMAGE_GONE, SIRI_VISION_MODEL_ID, buildComposeBody, buildSiriBody, buildSiriImageBody, deriveSummary, describeShape, detectRequest, newSessionId, parseSiriRequest, sessionIdOf, stripImages, userText } from "./siri.mjs";
 import { recordPass, recordRequest } from "./state.mjs";
@@ -144,7 +144,7 @@ async function compose(cfg, messages, started) {
 	try {
 		const reply = await callModel(cfg, input, { system: composeSystem(cfg.composePrompt), timeout: secondsLeft(started, cfg.timeout) });
 		const { body, refinements } = splitCompose(reply.text);
-		return body ? { ok: true, kind: "text", text: body, refinements } : { ...failure(cfg, "模型没有返回内容。"), refinements: BLANK_REFINEMENTS };
+		return body ? { ok: true, kind: "text", text: body, refinements, ...(reply.servedModel && { servedModel: reply.servedModel }) } : { ...failure(cfg, "模型没有返回内容。"), refinements: BLANK_REFINEMENTS };
 	} catch (error) {
 		return { ...failure(cfg, reasonOf(error)), refinements: BLANK_REFINEMENTS };
 	}
@@ -163,7 +163,7 @@ async function see(cfg, messages, started) {
 	try {
 		const reply = await askModel(cfg, messages, { serverTools: cfg.serverTools, system: cfg.visionPrompt }, left);
 		const text = reply.text.trim();
-		return text ? { ok: true, kind: "text", text, ...(reply.annotations && { annotations: reply.annotations }) } : failure(cfg, "模型没有返回内容。");
+		return text ? { ok: true, kind: "text", text, ...(reply.servedModel && { servedModel: reply.servedModel }), ...(reply.annotations && { annotations: reply.annotations }) } : failure(cfg, "模型没有返回内容。");
 	} catch (error) {
 		return failure(cfg, reasonOf(error), imageHint(error));
 	}
@@ -217,7 +217,7 @@ async function converse(cfg, messages, started) {
 		}
 	}
 	const text = reply.text.trim();
-	return text ? { ok: true, kind: "text", text, ...(reply.annotations && { annotations: reply.annotations }) } : fail("模型没有返回内容。");
+	return text ? { ok: true, kind: "text", text, ...(reply.servedModel && { servedModel: reply.servedModel }), ...(reply.annotations && { annotations: reply.annotations }) } : fail("模型没有返回内容。");
 }
 
 /**
@@ -295,7 +295,7 @@ export async function run() {
 		const prefix = local ? `siwc/${cfg.accountId ?? "signed-out"}/` : "";
 		const { session, messages } = openSession(globalThis.$request?.url, request.messages, prefix);
 		const started = Date.now();
-		// 独立桥接只接受本轮明确绘图口令。普通问答、视觉智能和写作仍使用原通道。
+		// 订阅绘图只接受本轮明确绘图口令。普通问答、视觉智能和写作仍使用原通道。
 		const draw = globalThis.__SIRI_LLM_SIWC__ !== false && local && cfg.image && feature === "chat" && mode !== "compose" && imageCommand(request.messages.at(-1));
 		let outcome;
 		if (!cfg.ok) outcome = { ok: false, kind: "text", text: lines("还没配置好", `原因：${cfg.error}`, `处理：${FIX_HINT}`), error: cfg.error };
@@ -303,7 +303,8 @@ export async function run() {
 		else if (draw) outcome = await siriImageJob(cfg, draw);
 		else outcome = await (mode === "compose" ? compose : feature === "vision" ? see : converse)(cfg, messages, started);
 		const ms = Date.now() - started;
-		recordRequest({ ok: outcome.ok, kind: outcome.kind, feature, provider: cfg.provider, label: cfg.label, model: cfg.model, ms, chars: outcome.text.length, error: outcome.error });
+		const servedModel = local && outcome.ok && outcome.servedModel;
+		recordRequest({ ok: outcome.ok, kind: outcome.kind, feature, provider: cfg.provider, label: cfg.label, model: servedModel || cfg.model, ms, chars: outcome.text.length, error: outcome.error });
 		log.info(`${outcome.kind === "image" ? "绘图" : ACTION[feature]} ${cfg.label ?? "-"} ${cfg.model ?? "-"} ${outcome.ok ? "成功" : `失败：${outcome.error}`} · ${ms} 毫秒 · ${outcome.text.length} 字`);
 
 		if (outcome.ok && !draw) {
@@ -315,6 +316,8 @@ export async function run() {
 		}
 
 		const continueUrl = cfg.site || (local ? "https://chatgpt.com" : FALLBACK_SITE);
+		// 只给 Siri 展示附注，保留原始回答用于后续上下文和写作工具。
+		if (servedModel && cfg.showModel === true && outcome.kind === "text" && mode !== "compose") outcome.text += "\n\n模型 · " + servedModel;
 		const body = buildBody({ mode, feature, contentKey, outcome, messages, continueUrl, session });
 		finish({ response: { status: 200, headers: SSE_HEADERS, body } });
 	} catch (error) {

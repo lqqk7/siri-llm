@@ -141,7 +141,7 @@ export function client(boot) {
 	const phoneRows = () => {
 		const account = phoneAccount();
 		const state = view.phonePlan?.unavailable ? "存储不可用" : account?.enabled ? "已授权" : account?.signedIn ? "未授权订阅" : view.phonePlan?.pending ? "等待登录" : "未登录";
-		return [staticRow("当前账号", account?.label || "—"), staticRow("订阅状态", state, account?.enabled ? "good" : "bad")];
+		return [staticRow("当前账号", account?.label || "—"), staticRow("订阅状态", account?.kind === "codex" ? "Codex OAuth · " + state : state, account?.enabled ? "good" : "bad")];
 	};
 	const testDisabled = () => phone() && !phoneAccount()?.enabled;
 	const savedProvider = () => pickProvider(saved, "Provider") || view.providers[0];
@@ -155,12 +155,7 @@ export function client(boot) {
 
 	// 改回原值即撤销编辑，留空不动已有密钥。
 	const edit = (name, value) => {
-		if (name === "Provider") ui.bridge = null;
-		if (globalThis.__SIRI_LLM_SIWC__ !== false && ui.bridge && (name === "ImageBridgeURL" || name === "ImageBridgeKey")) {
-			ui.bridge.result = null;
-			ui.bridge.changed = true;
-			slots.get("image")?.querySelector(".result")?.remove();
-		}
+		if (name === "Provider") ui.nativeImage = null;
 		if (isSecret(name) ? value === "" : value === saved(name)) delete draft[name];
 		else draft[name] = value;
 		syncBar();
@@ -273,7 +268,6 @@ export function client(boot) {
 						danger: true,
 						onclick: () => {
 							draft[keyName(item)] = "";
-							if (globalThis.__SIRI_LLM_SIWC__ !== false && item.arg === "ImageBridge") ui.bridge = null;
 							syncBar();
 							renderOne(cardId);
 						},
@@ -345,7 +339,7 @@ export function client(boot) {
 	const FEATURE_ICON = { chat: "message", compose: "pen", vision: "eye", account: "user" };
 
 	const testResultRow = result => {
-		const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.sources ? result.sources + " 条来源" : "", result.label ? result.label + SEP + result.model : ""].filter(Boolean).join(SEP);
+		const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.sources ? result.sources + " 条来源" : "", result.label ? result.label + SEP + result.model : "", globalThis.__SIRI_LLM_SIWC__ !== false && result.servedModel ? "实际模型 " + result.servedModel : ""].filter(Boolean).join(SEP);
 		return resultRow({ ok: result.ok, meta, body: result.ok ? result.reply || "（模型没有返回内容）" : result.error });
 	};
 
@@ -355,7 +349,7 @@ export function client(boot) {
 		const key = view.secrets[keyName(item)];
 		const blank = item.relay ? "未填写（中转可以不填）" : item.custom ? "未填写（可以不填）" : "未填写";
 		const rows = globalThis.__SIRI_LLM_SIWC__ !== false && item.id === "siwc" ? phoneRows() : item.missing ? [] : [staticRow(item.id === "codex" ? "配对密钥" : "密钥", key ? "已填写" + (key.hint ? " " + key.hint : "") : blank, key || keyOptional(item) ? "" : "bad")];
-		if (status.balanceSupported) rows.push(row(label("余额"), h("span", { class: "value" }, ui.balanceBusy ? "查询中……" : status.balance || "查不到"), linkButton("刷新", refreshBalance)));
+		if (status.balanceSupported) rows.push(row(label(item.id === "siwc" ? "订阅额度" : "余额"), h("span", { class: "value" }, ui.balanceBusy ? "查询中……" : status.balance || "查不到"), linkButton("刷新", refreshBalance)));
 		rows.push(staticRow("设置页账号名", status.accountName));
 		if (globalThis.__SIRI_LLM_SIWC__ !== false && item.id === "siwc") {
 			const delivery = { pending: "等待重新取名", sent: "已返回当前名称", unknown: "未识别千问账号", off: "已关闭接管", inactive: "订阅未就绪" };
@@ -385,7 +379,7 @@ export function client(boot) {
 				{ class: "stats" },
 				tile("成功率", rate === null ? "—" : rate + "%", stats.total ? "成功 " + stats.ok + " 次" + SEP + "失败 " + stats.fail + " 次" : "还没有请求", rate === null ? null : meter(rate, rate >= 90 ? "good" : rate >= 60 ? "warn" : "bad")),
 				tile("请求", String(stats.total), "原样交给千问 " + stats.passed + " 次"),
-				tile("余额", status.balance || "—", status.balanceSupported ? "在上面可以刷新" : "这家服务商查不了"),
+				tile(savedProvider().id === "siwc" ? "订阅额度" : "余额", status.balance || "—", status.balanceSupported ? "在上面可以刷新" : "这家服务商查不了"),
 				tile("平均耗时", stats.average || "—", "最近成功的请求"),
 			),
 		);
@@ -608,12 +602,15 @@ export function client(boot) {
 			const model = phoneModel();
 			rows.push(...phoneRows());
 			rows.push(row(label("模型"), h("span", { class: "value" }, model === "auto" ? "自动" : model), testDisabled() ? null : linkButton("选择", () => pickModel("chat"))));
-			if (!testDisabled()) rows.push(phoneThinking(model));
+			if (!testDisabled()) rows.push(phoneThinking(model), row(grow(label("回答显示模型")), switchControl(val("SiwcShowModel") === "1", "回答显示模型", next => {
+				edit("SiwcShowModel", next ? "1" : "0");
+				renderOne("model");
+			})));
 			rows.push(actionRow(
 				h("a", { class: "link", href: "http://127.0.0.1:6152/siri-llm/", target: "_blank", rel: "noopener noreferrer" }, "登录或管理 ChatGPT"),
 				linkButton("刷新状态", () => { ui.catalog = null; reloadStatus(); }),
 			));
-			return group("对话模型", rows, "登录后点「刷新状态」。选好模型和思考强度后点「保存」。自动选模时仅显示共同档位。订阅授权按需自动续期。支持文字、识图和带图追问，图片会发给 ChatGPT。");
+			return group("对话模型", rows, "登录后点「刷新状态」，修改后点「保存」。订阅按需自动续期。支持识图和带图追问，图片会发给 ChatGPT。自动选模仅显示共同档位。可在概览查额度，在下方开启绘图。");
 		}
 		if (globalThis.__SIRI_LLM_SIWC__ !== true && item.id === "codex") {
 			rows.push(textRow({ title: "Mac 地址", name: "CodexURL", placeholder: "http://127.0.0.1:8765/v1" }));
@@ -668,54 +665,43 @@ export function client(boot) {
 		);
 
 	const imageResultRow = result => {
-		const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.label ? result.label + SEP + result.model : "", result.ok ? result.width + "×" + result.height + SEP + Math.round(result.size / 1024) + " KB" : ""].filter(Boolean).join(SEP);
+		const meta = [result.ok ? "成功" : "失败", result.ms === undefined ? "" : seconds(result.ms), result.label ? result.label + SEP + result.model : "", globalThis.__SIRI_LLM_SIWC__ !== false && result.servedModel ? "实际模型 " + result.servedModel : "", result.ok ? result.width + "×" + result.height + SEP + Math.round(result.size / 1024) + " KB" : ""].filter(Boolean).join(SEP);
 		return resultRow({ ok: result.ok, meta, body: result.ok ? "" : result.error, image: result.ok ? "data:" + result.mime + ";base64," + result.b64 : null });
 	};
 
 	const imageCard = () => {
 		// 换号或切换服务商后，丢弃旧请求的结果。
 		if (globalThis.__SIRI_LLM_SIWC__ !== false && phone()) {
-			const on = val("ImageBridgeEnabled") === "1";
-			const action = switchControl(on, "绘图桥接", next => {
-				edit("ImageBridgeEnabled", next ? "1" : "0");
-				ui.bridge = null;
+			if (phoneAccount()?.kind !== "codex" || testDisabled()) return null;
+			const on = val("SiwcNativeImage") === "1";
+			const action = switchControl(on, "Codex 直连绘图", next => {
+				edit("SiwcNativeImage", next ? "1" : "0");
+				ui.nativeImage = null;
 				renderOne("image");
 			});
-			const head = { title: "绘图桥接", action, hint: "画图和改图使用桥接机的 Codex 订阅额度。普通问答、识图不经过桥接。" };
+			const head = { title: "Codex 直连绘图", action, hint: "使用当前账号的订阅额度。画图和改图直接发送给 OpenAI，联网搜索不参与绘图。" };
 			if (!on) return card(head);
-			const item = { arg: "ImageBridge" };
-			const state = (ui.bridge ??= { text: "" });
+			const state = (ui.nativeImage ??= { text: "" });
 			const run = async operation => {
-				if (state.busy || state !== ui.bridge) return;
+				if (state.busy || state !== ui.nativeImage) return;
 				state.busy = operation;
-				state.changed = false;
 				state.result = null;
 				renderOne("image");
 				const result = await api("draw", { values: draft, ...phoneContext(), prompt: state.text, operation });
-				if (state !== ui.bridge) return;
+				if (state !== ui.nativeImage) return;
 				state.busy = "";
-				if (!state.changed) state.result = result;
+				state.result = result;
 				renderOne("image");
 			};
 			const control = (text, operation) => button({ text, primary: operation === "generate", busy: state.busy === operation, disabled: state.busy || testDisabled(), onclick: () => run(operation) });
 			const rows = [
-				textRow({ title: "桥接地址", name: "ImageBridgeURL", placeholder: "https://example.com:8443" }),
-				secretRow("配对密钥", item),
-				clearKeyRow(item, "image"),
-				actionRow(control("测试桥接", "check")),
 				areaRow({ value: state.text, placeholder: "画什么，不填就画一只小企鹅", rows: 2, oninput: event => (state.text = event.target.value) }),
 				actionRow(control("画一张试试", "generate"), control("查看最近一张", "latest")),
 			];
 			const result = state.result;
-			if (state.busy) rows.push(wait(state.busy === "check" ? "正在测试连接，不会画图。" : "正在等待图片，最多 45 秒。"));
-			else if (result?.checked) rows.push(resultRow({ ok: true, meta: "桥接已连接", body: "本次只测试连接，没有画图。" }));
-			else if (result?.pending) rows.push(resultRow({ ok: true, meta: "正在绘制", body: "稍后点「查看最近一张」，无需重新生成。" }));
+			if (state.busy) rows.push(wait(state.busy === "latest" ? "正在读取本机缓存。" : "正在直连绘图，最多 55 秒。"));
 			else if (result) rows.push(imageResultRow(result));
-			return card(head, list(rows), foot(
-				(testDisabled() ? "请先登录本机订阅并刷新状态。\n" : "") +
-				"只填 HTTPS 域名和可选端口。换地址后请重新填写 43 位配对密钥，测试通过再保存。\n" +
-				"对 Siri 说「画一张…」「改图…」或「查看刚才的图」。改图只发送本次附件或上一张生成图。桥接保留结果 15 分钟。"
-			));
+			return card(head, list(rows), foot("使用所选对话模型绘图，自动时优先 gpt-6.2-sol。对 Siri 说「画一张…」「改图…」或「查看刚才的图」。改图会发送附件或本机缓存的上一张图。"));
 		}
 
 		const item = imageProvider();
@@ -1106,7 +1092,7 @@ export function client(boot) {
 			syncBar();
 			return toast(result.error, "bad");
 		}
-		if (accountChanged(result)) ui.catalog = ui.bridge = null;
+		if (accountChanged(result)) ui.catalog = ui.nativeImage = null;
 		const renamed = result.status?.accountDelivery === "pending" && (Object.hasOwn(draft, "AccountText") || Object.hasOwn(draft, "EnableAccount"));
 		view = result;
 		draft = {};
@@ -1118,7 +1104,7 @@ export function client(boot) {
 	}
 
 	function discard() {
-		ui.bridge = null;
+		ui.nativeImage = null;
 		draft = {};
 		ui.promptMode = {};
 		renderPage();
@@ -1140,7 +1126,7 @@ export function client(boot) {
 			// 换号或撤销授权时清掉旧账号的模型选择和测试结果。
 			if (accountChanged(result)) {
 				for (const name of Object.keys(draft).filter(phoneField)) delete draft[name];
-				ui.catalog = ui.bridge = null;
+				ui.catalog = ui.nativeImage = null;
 				if (ui.sheet?.phone) closeSheet();
 				ui.testResult = null;
 				syncBar();
@@ -1152,6 +1138,7 @@ export function client(boot) {
 				view.saved = result.saved;
 			}
 			applyRuntime(result);
+			if (globalThis.__SIRI_LLM_SIWC__ !== false && phoneAccount()?.kind === "codex" && !view.status.balance && !ui.balanceBusy) refreshBalance();
 			if (phone()) {
 				renderOne("model");
 				renderOne("test");
@@ -1166,7 +1153,7 @@ export function client(boot) {
 		renderOne("hero");
 		const result = await api("balance");
 		ui.balanceBusy = false;
-		if (result.ok && view) {
+		if (result.ok && view && (!result.accountId || result.accountId === view.phonePlan?.activeId)) {
 			view.status.balance = result.balance;
 			if (result.accountName) view.status.accountName = result.accountName;
 		}
@@ -1181,7 +1168,9 @@ export function client(boot) {
 		ui.testResult = null;
 		renderOne("hero");
 		renderOne("test");
-		ui.testResult = await api("test", { values: draft, prompt: ui.testText, ...phoneContext() });
+		const context = phoneContext();
+		const result = await api("test", { values: draft, prompt: ui.testText, ...context });
+		ui.testResult = view && context.accountId === phoneContext().accountId ? result : null;
 		ui.testBusy = false;
 		renderOne("hero");
 		renderOne("test");
@@ -1210,7 +1199,7 @@ export function client(boot) {
 		if (!(await ask("恢复为" + source.name, "清掉面板里保存的设置，" + source.reset + "？\n自定义服务商会保留。", { confirm: "恢复", danger: true }))) return;
 		const result = await api("reset");
 		if (!result.ok) return toast(result.error, "bad");
-		ui.bridge = null;
+		ui.nativeImage = null;
 		view = result;
 		draft = {};
 		ui.promptMode = {};
