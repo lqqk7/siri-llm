@@ -19,9 +19,9 @@
 
 ## 在 iPhone 上直接使用 ChatGPT 订阅（Surge 测试版）
 
-[1.10.0-beta.1 完整测试版](https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/Siri.LLM.SurgeLogin.sgmodule)通过 Codex 设备码登录 ChatGPT 订阅。iPhone 可直接请求 OpenAI，按需续期、查询额度、显示实际模型、生成和修改图片，无需常驻 Mac 或自建绘图服务。保留模型和思考强度选择、识图、视觉智能、带图追问、可选联网搜索和自定义账号名。直连绘图默认关闭。
+[1.10.0-beta.1 完整测试版](https://raw.githubusercontent.com/lqqk7/siri-llm/main/Siri.LLM.SurgeLogin.sgmodule)通过 Codex 设备码登录 ChatGPT 订阅。iPhone 可直接请求 OpenAI，按需续期、查询额度、显示实际模型、生成和修改图片，无需常驻 Mac 或自建绘图服务。保留模型和思考强度选择、识图、视觉智能、带图追问、可选联网搜索和自定义账号名。直连绘图默认关闭。
 
-接管 Siri 仍需原项目的 HTTPS 解密设置。也可以用[免证书登录测试模块](https://raw.githubusercontent.com/lqqk7/siri-llm/codex/surge-chatgpt/Siri.LLM.LoginOnly.sgmodule)单独测试授权和文字回复。只启用一个模块。该版本仅供测试，升级、权限和回退方法见[安装与验证步骤](docs/SURGE-LOGIN.md)。
+接管 Siri 仍需原项目的 HTTPS 解密设置。也可以用[免证书登录测试模块](https://raw.githubusercontent.com/lqqk7/siri-llm/main/Siri.LLM.LoginOnly.sgmodule)单独测试授权和文字回复。只启用一个模块。该版本仅供测试，升级、权限和回退方法见[安装与验证步骤](docs/SURGE-LOGIN.md)。
 
 ## 通过 Mac 使用 ChatGPT 订阅（独立普通版）
 
